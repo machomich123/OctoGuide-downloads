@@ -4,7 +4,7 @@ import os from 'node:os';
 import crypto from 'node:crypto';
 
 export const GAME_SHA256 = '97EA82AB7A82ED88BC5A155AB9BBF7E0BCDB5B9F892A47C6F8EDABE1496BFC75';
-export const NEXT_VERSION = '0.3.15';
+export const NEXT_VERSION = '0.3.16';
 export const ACCOUNTS = Object.freeze(['MICHAEL', 'JAYKE', 'BERNARD', 'AUGUST']);
 export const MANIFEST_URL = 'https://raw.githubusercontent.com/machomich123/OctoGuide-downloads/main/tortoise-crew/manifest.json';
 
@@ -49,6 +49,7 @@ export function loadSettings(root = dataDir(), previous = legacyDir()) {
   if (!ACCOUNTS.includes(merged.username)) merged.username = '';
   if (typeof merged.wowPath !== 'string') merged.wowPath = '';
   if (typeof merged.crewApiUrl !== 'string') merged.crewApiUrl = '';
+  if (typeof merged.managedCrewApiUrl !== 'string') merged.managedCrewApiUrl = '';
   return merged;
 }
 
@@ -58,8 +59,23 @@ export function saveSettings(root, settings) {
     wowPath: typeof settings.wowPath === 'string' ? settings.wowPath : '',
     crewApiUrl: typeof settings.crewApiUrl === 'string' ? settings.crewApiUrl : '',
   };
+  if (settings.managedCrewApiUrl) safe.managedCrewApiUrl = settings.managedCrewApiUrl;
   writeJsonAtomic(path.join(root, 'settings.json'), safe);
   return safe;
+}
+
+export function publishedCrewEndpoint(settings, manifest) {
+  const saved = settings.crewApiUrl;
+  const previouslyPublished = [
+    DIRECT_CREW_ORIGIN,
+    'https://helmet-trunk-marie-jerry.trycloudflare.com',
+    'https://formal-classes-darwin-accounts.trycloudflare.com',
+    'https://madonna-soil-asthma-scotland.trycloudflare.com',
+    manifest.crewApiUrl,
+    manifest.crewDirectApiUrl,
+  ];
+  if (saved && saved !== settings.managedCrewApiUrl && !previouslyPublished.includes(saved)) return '';
+  return manifest.crewDirectApiUrl || manifest.crewApiUrl || '';
 }
 
 export function sha256(file) {

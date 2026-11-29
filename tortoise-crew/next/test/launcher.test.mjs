@@ -6,7 +6,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import {
-  loadSettings, saveSettings, crewBaseUrl, ACCOUNTS,
+  loadSettings, saveSettings, crewBaseUrl, publishedCrewEndpoint, DIRECT_CREW_ORIGIN, ACCOUNTS,
 } from '../src/config.mjs';
 import {
   safeName, installedAddons, importPlan, importAddons, repairAddons,
@@ -877,4 +877,17 @@ test('full addon details contain metadata, README, screenshots and safe image da
   assert.equal(media.mime, 'image/png');
   assert.deepEqual(media.bytes, png);
   await assert.rejects(() => imageData('http://localhost/secret'));
+});
+
+test('published Crew routing replaces obsolete shared endpoints and preserves manual overrides', () => {
+  const oldTunnel = 'https://madonna-soil-asthma-scotland.trycloudflare.com';
+  const stockholm = 'https://stockholm.trycloudflare.com';
+  const nextTunnel = 'https://stockholm-next.trycloudflare.com';
+  for (const crewApiUrl of ['', oldTunnel, DIRECT_CREW_ORIGIN]) {
+    assert.equal(publishedCrewEndpoint({ crewApiUrl }, { crewApiUrl: stockholm }), stockholm);
+  }
+  assert.equal(publishedCrewEndpoint({ crewApiUrl: stockholm, managedCrewApiUrl: stockholm },
+    { crewApiUrl: nextTunnel }), nextTunnel);
+  assert.equal(publishedCrewEndpoint({ crewApiUrl: 'https://manual.trycloudflare.com' },
+    { crewApiUrl: stockholm }), '');
 });

@@ -6,7 +6,7 @@ import { spawn, execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import {
   ACCOUNTS, NEXT_VERSION, dataDir, legacyDir, loadSettings, saveSettings, validateGameExe,
-  crewBaseUrl, readJson, writeJsonAtomic,
+  crewBaseUrl, publishedCrewEndpoint, readJson, writeJsonAtomic,
 } from './config.mjs';
 import { installedAddons, importPlan, importAddons, repairAddons, missingDependencies } from './addons.mjs';
 import { manifest, crewRequest, crewLogin, crewPresence, changePassword } from './remote.mjs';
@@ -105,23 +105,22 @@ function addSetting(entry, value) {
   const next = { ...state.settings, [entry]: value };
   if (entry === 'username' && !ACCOUNTS.includes(value)) throw new Error('Choose a known account.');
   if (entry === 'wowPath' && value) validateGameExe(value);
-  if (entry === 'crewApiUrl' && value) crewBaseUrl(value);
+  if (entry === 'crewApiUrl') {
+    if (value) crewBaseUrl(value);
+    delete next.managedCrewApiUrl;
+  }
   state.settings = saveSettings(root, next);
 }
 
 async function refreshCrewEndpoint() {
   const data = await manifest();
-  const saved = state.settings.crewApiUrl;
-  const formerlyPublished = [
-    'https://helmet-trunk-marie-jerry.trycloudflare.com',
-    'https://formal-classes-darwin-accounts.trycloudflare.com',
-    'https://madonna-soil-asthma-scotland.trycloudflare.com',
-    data.crewApiUrl,
-  ];
-  const endpoint = data.crewDirectApiUrl || data.crewApiUrl;
-  if (endpoint && (!saved || formerlyPublished.includes(saved)) && endpoint !== saved) {
-    addSetting('crewApiUrl', endpoint);
-    preflight.invalidate();
+  const endpoint = publishedCrewEndpoint(state.settings, data);
+  if (endpoint && endpoint !== state.settings.managedCrewApiUrl) {
+    const changed = endpoint !== state.settings.crewApiUrl;
+    state.settings = saveSettings(root, {
+      ...state.settings, crewApiUrl: endpoint, managedCrewApiUrl: endpoint,
+    });
+    if (changed) preflight.invalidate();
   }
   return data;
 }
