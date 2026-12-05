@@ -1,5 +1,5 @@
 import https from 'node:https';
-import { crewBaseUrl, DIRECT_CREW_ORIGIN, MANIFEST_URL } from './config.mjs';
+import { crewBaseUrl, DIRECT_CREW_ORIGIN, AMSTERDAM_CREW_ORIGIN, MANIFEST_URL } from './config.mjs';
 
 const directCertificate = `-----BEGIN CERTIFICATE-----
 MIIBqzCCAVKgAwIBAgIUDQMCIPe1mIfiWBOvf7JxzYdbczowCgYIKoZIzj0EAwIw
@@ -15,6 +15,9 @@ to1C9H+CmJopmmIu1QIgKB2Y236HbFH/gMhbfU70qiM7KUGlPQuR5h8/74xYPgs=
 `;
 
 export function crewTrustOptions(origin) {
+  if (origin === AMSTERDAM_CREW_ORIGIN) {
+    return { ca: directCertificate, servername: new URL(DIRECT_CREW_ORIGIN).hostname };
+  }
   return origin === DIRECT_CREW_ORIGIN ? { ca: directCertificate } : {};
 }
 
@@ -66,6 +69,9 @@ export async function manifest() {
   if (data.crewDirectApiUrl && crewBaseUrl(data.crewDirectApiUrl) !== DIRECT_CREW_ORIGIN) {
     throw new Error('The official Crew direct address is invalid.');
   }
+  if (data.crewAmsterdamDirectApiUrl && crewBaseUrl(data.crewAmsterdamDirectApiUrl) !== AMSTERDAM_CREW_ORIGIN) {
+    throw new Error('The official Amsterdam direct address is invalid.');
+  }
   return data;
 }
 
@@ -76,7 +82,7 @@ export async function crewRequest(base, route, body = undefined) {
   try {
     const url = new URL(route, origin);
     if (url.origin !== origin) throw new Error('Invalid Crew service route.');
-    const request = origin === DIRECT_CREW_ORIGIN ? directRequest : fetch;
+    const request = crewTrustOptions(origin).ca ? directRequest : fetch;
     const response = await request(url, {
       method: body === undefined ? 'GET' : 'POST',
       headers: { Accept: 'application/json', 'Content-Type': 'application/json' },

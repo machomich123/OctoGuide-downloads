@@ -4,7 +4,7 @@ import os from 'node:os';
 import crypto from 'node:crypto';
 
 export const GAME_SHA256 = '97EA82AB7A82ED88BC5A155AB9BBF7E0BCDB5B9F892A47C6F8EDABE1496BFC75';
-export const NEXT_VERSION = '0.3.16';
+export const NEXT_VERSION = '0.3.17';
 export const ACCOUNTS = Object.freeze(['MICHAEL', 'JAYKE', 'BERNARD', 'AUGUST']);
 export const MANIFEST_URL = 'https://raw.githubusercontent.com/machomich123/OctoGuide-downloads/main/tortoise-crew/manifest.json';
 
@@ -68,6 +68,8 @@ export function publishedCrewEndpoint(settings, manifest) {
   const saved = settings.crewApiUrl;
   const previouslyPublished = [
     DIRECT_CREW_ORIGIN,
+    AMSTERDAM_CREW_ORIGIN,
+    manifest.crewAmsterdamDirectApiUrl,
     'https://helmet-trunk-marie-jerry.trycloudflare.com',
     'https://formal-classes-darwin-accounts.trycloudflare.com',
     'https://madonna-soil-asthma-scotland.trycloudflare.com',
@@ -75,7 +77,7 @@ export function publishedCrewEndpoint(settings, manifest) {
     manifest.crewDirectApiUrl,
   ];
   if (saved && saved !== settings.managedCrewApiUrl && !previouslyPublished.includes(saved)) return '';
-  return manifest.crewDirectApiUrl || manifest.crewApiUrl || '';
+  return manifest.crewAmsterdamDirectApiUrl || manifest.crewDirectApiUrl || manifest.crewApiUrl || '';
 }
 
 export function sha256(file) {
@@ -105,11 +107,12 @@ export function validateGameExe(exe) {
 }
 
 export const DIRECT_CREW_ORIGIN = 'https://vanilla-realm-lab.go.altare.global:25975';
+export const AMSTERDAM_CREW_ORIGIN = 'https://nl-ams04.altare.global:29212';
 
 export function crewBaseUrl(value) {
   const parsed = new URL(value);
   const host = parsed.hostname.toLowerCase();
-  if (parsed.protocol !== 'https:' || (parsed.port && parsed.origin !== DIRECT_CREW_ORIGIN) || parsed.username || parsed.password ||
+  if (parsed.protocol !== 'https:' || (parsed.port && ![DIRECT_CREW_ORIGIN, AMSTERDAM_CREW_ORIGIN].includes(parsed.origin)) || parsed.username || parsed.password ||
       parsed.pathname !== '/' || parsed.search || parsed.hash ||
       !['.trycloudflare.com', '.altare.global', '.go.altare.global'].some(suffix => host.endsWith(suffix))) {
     throw new Error('The Crew HTTPS service address is not approved.');
