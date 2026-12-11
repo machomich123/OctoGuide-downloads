@@ -47,23 +47,69 @@ for (const button of document.querySelectorAll('.nav')) {
     for (const nav of document.querySelectorAll('.nav')) nav.classList.toggle('active', nav === button);
     for (const panel of document.querySelectorAll('.panel'))
       panel.classList.toggle('active', panel.id === button.dataset.tab);
+    if (['realm', 'forever'].includes(button.dataset.tab))
+      document.body.dataset.game = button.dataset.tab;
   });
 }
+const portraits = { MICHAEL: 10, JAYKE: 0, BERNARD: 3, AUGUST: 4 };
+function portraitStyle(element, user) {
+  const index = portraits[user] ?? 10;
+  element.style.backgroundPosition = ((index % 4) * 100 / 3) + '% ' +
+    (Math.floor(index / 4) * 100 / 3) + '%';
+}
+function refreshProfile() {
+  $('profileName').textContent = account() || 'Select account';
+  portraitStyle(document.querySelector('.profile-portrait'), account());
+}
+$('profileButton').addEventListener('click', () => {
+  document.querySelector('[data-tab="realm"]').click();
+  $('accountPanel').open = true;
+  $('account').focus();
+});
+$('modsButton').addEventListener('click', () => {
+  document.querySelector('[data-tab="addons"]').click();
+  selectAddonTab('packs');
+});
+let presenceCache = null;
+function renderPresence() {
+  if (!presenceCache) return;
+  const online = presenceCache;
+  const users = Object.keys(portraits);
+  const query = $('friendSearch').value.trim().toLowerCase();
+  $('onlineCount').textContent = users.filter(user => online[user]).length + ' Online';
+  $('players').replaceChildren();
+  for (const active of [true, false]) {
+    const group = users.filter(user => Boolean(online[user]) === active);
+    const visible = group.filter(user => user.toLowerCase().includes(query));
+    if (!visible.length) continue;
+    const heading = document.createElement('div');
+    heading.className = 'presence-heading';
+    heading.textContent = (active ? 'ONLINE' : 'OFFLINE') + ' (' + group.length + ')';
+    $('players').append(heading);
+    for (const user of visible) {
+      const div = document.createElement('div');
+      div.className = 'player' + (active ? ' is-online' : ' is-offline');
+      const portrait = document.createElement('span');
+      portrait.className = 'portrait';
+      portraitStyle(portrait, user);
+      const info = document.createElement('span');
+      info.className = 'player-info';
+      const name = document.createElement('span'), status = document.createElement('small');
+      name.textContent = user;
+      status.textContent = active ? 'Online · Tortoise WoW' : 'Offline · Tortoise WoW';
+      info.append(name, status);
+      div.append(portrait, info);
+      $('players').append(div);
+    }
+  }
+}
+$('friendSearch').addEventListener('input', renderPresence);
 async function updatePresence() {
   try {
     const { online } = await api('presence');
-    $('players').replaceChildren();
-    for (const user of ['MICHAEL', 'JAYKE', 'BERNARD', 'AUGUST']) {
-      const div = document.createElement('div');
-      div.className = 'player';
-      const name = document.createElement('span'), status = document.createElement('span');
-      name.textContent = user;
-      status.textContent = online[user] ? '● Online' : '○ Offline';
-      status.className = online[user] ? 'online' : '';
-      div.append(name, status);
-      $('players').append(div);
-    }
-  } catch { $('players').textContent = 'Status unknown'; }
+    presenceCache = online;
+    renderPresence();
+  } catch { presenceCache = null; $('onlineCount').textContent = 'Unknown'; $('players').textContent = 'Status unknown'; }
 }
 function account() { return $('account').value; }
 let savedAccountSet = new Set();
@@ -648,6 +694,7 @@ protect($('restartLauncher'), async () => {
   window.close();
 });
 $('account').addEventListener('change', async () => {
+  refreshProfile();
   $('password').value = '';
   applyAccountPreferences();
   await run('setAccount', { username: account() }, 'Select account').catch(() => {});
@@ -671,6 +718,7 @@ async function initial() {
     const option = new Option(user, user, false, user === state.settings.username);
     $('account').add(option);
   }
+  refreshProfile();
   savedAccountSet = new Set(state.savedAccounts);
   accountPreferenceMap = state.preferences || {};
   applyAccountPreferences();
@@ -679,6 +727,7 @@ async function initial() {
   setInterval(() => { void updatePreAuthStatus().catch(() => {}); }, 2500);
   $('wowPath').value = state.settings.wowPath;
   $('wowLocation').textContent = state.settings.wowPath || 'No WoW.exe selected';
+  refreshClientIndicator();
   void refreshAddonUpdateCount();
   await run('refreshManifest', {}, 'Check server settings').catch(() => {});
   try {
@@ -688,6 +737,7 @@ async function initial() {
     $('serviceStatus').textContent = '○ Realm service unavailable';
   }
   await updatePresence();
+  setInterval(updatePresence, 30000);
   message('Tortoise Crew Launcher ready.');
 }
 initial().catch(error => message(error.message, true));
@@ -702,6 +752,12 @@ async function refreshForever() {
     $('foreverInstall').disabled = s.running || s.playing || !s.engineAvailable;
     $('foreverVerify').disabled = s.running || s.playing || !s.engineAvailable || !s.executablePresent;
     $('foreverPlay').disabled = s.running || s.playing || !s.realmReady || !s.executablePresent || s.installedBuild !== s.build;
+    $('foreverPlay').textContent = s.running ? 'WORKING…' : s.playing ? 'PLAYING' : 'PLAY';
+    const installed = s.executablePresent && s.installedBuild === s.build;
+    $('foreverIndicator').classList.toggle('working', Boolean(s.running));
+    $('foreverIndicator').classList.toggle('ready', Boolean(installed && !s.running));
+    $('foreverDockStatus').textContent = s.running ? 'Client job running' : installed ? 'Client installed' : 'Download required';
+    if (!installed && !s.running) $('foreverPanel').open = true;
     $('foreverLog').textContent = s.log || 'No installation output yet.';
   } catch (error) { $('foreverStatus').textContent = error.message; }
 }
@@ -718,3 +774,10 @@ protect($('foreverPlay'), async () => {
   finally { input.value = ''; await refreshForever(); }
 });
 setInterval(() => { if ($('forever').classList.contains('active')) void refreshForever(); }, 2000);
+function refreshClientIndicator() {
+  const installed = Boolean($('wowPath').value.trim());
+  $('tortoiseIndicator').classList.toggle('ready', installed);
+  $('tortoiseDockStatus').textContent = installed ? 'Client configured' : 'Select game client in Settings';
+  $('realmReady').textContent = installed ? 'Tortoise WoW · Client configured' : 'Tortoise WoW · Client not configured';
+}
+$('saveClient').addEventListener('click', () => setTimeout(refreshClientIndicator, 1500));

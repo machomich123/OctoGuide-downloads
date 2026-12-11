@@ -12,16 +12,9 @@
 <body>
   <div class="layout">
     <aside class="sidebar">
-      <div class="logo">✧ TORTOISE <span>CREW</span></div>
-      <p class="eyebrow">PRIVATE WOW REALMS</p>
-      <nav aria-label="Launcher sections">
-        <button class="nav active" data-tab="realm">Tortoise WoW</button>
-        <button class="nav" data-tab="forever">WoW Forever</button>
-        <button class="nav" data-tab="addons">▤ Addons</button>
-        <button class="nav" data-tab="settings">⚙ Settings</button>
-      </nav>
       <div class="crew">
-        <div class="eyebrow">YOUR CREW</div>
+        <div class="crew-heading"><span>FRIENDS &amp; GUILD</span><span id="onlineCount" class="badge">…</span></div>
+        <input id="friendSearch" type="search" aria-label="Search friends" placeholder="Search friends…">
         <div id="players">Loading presence…</div>
         <button id="refreshPresence" class="small">Refresh status</button>
       </div>
@@ -29,20 +22,25 @@
     </aside>
     <main>
       <div class="topbar">
-        <span>WORLD OF WARCRAFT / CREW</span>
+        <div class="brand"><img src="/crew-shield.png" alt=""><div><strong>TORTOISE WOW</strong><span>CREW LAUNCHER</span></div></div>
+        <nav class="realm-nav" aria-label="Game selection">
+          <button class="nav active" data-tab="realm">TORTOISE WOW</button>
+          <button class="nav" data-tab="forever">FOREVER WOW</button>
+        </nav>
         <div class="topbar-status">
-          <span id="launcherVersion" class="launcher-version" aria-label="Installed launcher version">v…</span>
-          <span id="serviceStatus">● Checking realm…</span>
+          <button id="profileButton" class="profile-button" title="Manage selected account"><span class="portrait profile-portrait"></span><span id="profileName">Account</span></button>
+          <button class="nav" data-tab="settings">⚙ SETTINGS</button>
         </div>
       </div>
       <section id="realm" class="panel active">
         <div class="hero">
-          <span class="eyebrow mint">THE WORLD IS WAITING</span>
-          <h1>Welcome back,<br><em>adventurer.</em></h1>
-          <p>Enter Azeroth together, with one secure connection.</p>
+          <span class="eyebrow">YOUR WORLD AWAITS</span>
+          <h1>MYSTERIES OF AZEROTH</h1>
+          <p id="serviceStatus">● Checking realm…</p>
+          <p id="realmReady">Tortoise WoW · Checking client…</p>
         </div>
-        <div class="surface">
-          <h2>Launch Tortoise WoW</h2>
+        <details class="surface account-panel" id="accountPanel">
+          <summary>Account &amp; launch preferences</summary>
           <label>CREW ACCOUNT<select id="account"></select></label>
           <label>GAME PASSWORD<input type="password" id="password" autocomplete="current-password" placeholder="Your existing game password" maxlength="16"></label>
           <label class="check"><input type="checkbox" id="useSaved"> Use locally encrypted password for the selected account</label>
@@ -52,29 +50,26 @@
           <p id="preAuthStatus" class="footnote">Checking saved account verification…</p>
           <label class="check"><input type="checkbox" id="closeOnPlay" checked> Close the launcher window when WoW starts</label>
           <p id="wowLocation" class="footnote">No WoW.exe selected</p>
-          <div class="actions">
-            <button id="play" class="primary">▶ &nbsp; PLAY TORTOISE WOW</button>
-            <button id="homeUpdateAll" disabled>Update all addons (…)</button>
-          </div>
+          <button id="homeUpdateAll" disabled>Update all addons (…)</button>
           <p class="footnote">Your account is verified while this launcher is open, with no WoW process running. After Play, the game starts hidden and appears when Character Selection is ready. Failed login attempts fall back to normal WoW login.</p>
-        </div>
+        </details>
+        <div class="game-dock"><div class="game-status"><span id="tortoiseIndicator" class="status-track"></span><span id="tortoiseDockStatus">Checking client…</span></div><button id="play" class="primary play-button">PLAY</button></div>
       </section>
       <section id="forever" class="panel">
-        <div class="hero"><span class="eyebrow mint">YOUR SECOND WORLD</span><h1>WoW <em>Forever.</em></h1><p>ForeverCore | separate game installation | build 71309</p></div>
-        <div class="surface">
-          <h2>Forever client</h2>
+        <div class="hero"><span class="eyebrow">YOUR SECOND WORLD</span><h1>WORLD OF WARCRAFT: FOREVER</h1><p id="foreverStatus" aria-live="polite">Checking installation...</p><p>Build 71309 · Separate game installation</p></div>
+        <details class="surface account-panel" id="foreverPanel">
+          <summary>Client, account &amp; installation details</summary>
           <p class="footnote" id="foreverDirectory">Loading client path...</p>
-          <p id="foreverStatus" aria-live="polite">Checking installation...</p>
           <div class="actions">
             <button id="foreverInstall" class="primary">Download / resume / repair</button>
             <button id="foreverVerify">Verify files</button>
             <input id="foreverPassword" type="password" autocomplete="current-password" aria-label="Crew password" placeholder="Crew password if not saved">
-            <button id="foreverPlay" disabled>Play Forever</button>
           </div>
           <p class="footnote">Downloads use the exact pinned build and Blizzard CDN. Your Tortoise client and addons are not changed. Repair reuses intact files.</p>
           <pre class="results" id="foreverLog" aria-live="polite">No installation output yet.</pre>
           <p class="footnote">Uses your selected Crew account. On first Play, Windows may ask you to approve the Forever Crew private TLS CA for pl3.plugged.host. Approve only that certificate; the game then starts automatically.</p>
-        </div>
+        </details>
+        <div class="game-dock"><div class="game-status"><span id="foreverIndicator" class="status-track"></span><span id="foreverDockStatus">Checking client…</span></div><button id="foreverPlay" class="primary play-button" disabled>PLAY</button></div>
       </section>
       <section id="addons" class="panel">
         <div class="addon-head">
@@ -157,7 +152,7 @@
           <p class="footnote" id="updateStatus">Launcher updates are checked on startup. The previous version is kept for recovery.</p>
         </div>
       </section>
-      <p id="message" class="feedback" role="status" aria-live="polite">Tortoise Crew Launcher ready.</p>
+      <footer class="launcher-footer"><div class="footer-actions"><button class="nav" data-tab="addons">⚙ ADDONS</button><button id="modsButton">⚒ MODS</button></div><span id="launcherVersion" class="launcher-version" aria-label="Installed launcher version">v…</span><p id="message" class="feedback" role="status" aria-live="polite">Tortoise Crew Launcher ready.</p></footer>
     </main>
   </div>
 </body>

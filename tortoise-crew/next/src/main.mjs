@@ -1,5 +1,6 @@
 import http from 'node:http';
 import { foreverStatus, beginForeverJob, playForever } from './forever-client.mjs';
+import { crewArt } from './crew-art.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
@@ -665,6 +666,15 @@ export async function createServer() {
           'Content-Type': type, 'Content-Length': contents.length, 'Cache-Control': 'no-store',
           'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: https://github.com https://*.githubusercontent.com; connect-src 'self'",
           'Referrer-Policy': 'no-referrer', 'X-Content-Type-Options': 'nosniff',
+        });
+        return response.end(contents);
+      }
+      if (request.method === 'GET' && crewArt.has(target.pathname)) {
+        const [type, encoded] = crewArt.get(target.pathname);
+        const contents = Buffer.from(encoded, 'base64');
+        response.writeHead(200, {
+          'Content-Type': type, 'Content-Length': contents.length,
+          'Cache-Control': 'private, max-age=3600', 'X-Content-Type-Options': 'nosniff',
         });
         return response.end(contents);
       }
