@@ -100,6 +100,22 @@ test('native source assets are embedded in the secure updater-compatible JavaScr
   }
 });
 
+test('interactive authentication uses a no-hook Lua asset and keeps the client compatibility files', () => {
+  const manual = nativeFiles({ manualLogin: true });
+  const automatic = nativeFiles();
+  for (const name of Object.keys(automatic)) {
+    if (name !== 'CrewInstantLogin.lua') assert.deepEqual(manual[name], automatic[name]);
+  }
+  assert.doesNotMatch(manual['CrewInstantLogin.lua'].toString(), /GetCVar|AccountLogin_OnShow|LoginWithSavedAccount|GlueDialog_Show/);
+  const lua = automatic['CrewInstantLogin.lua'].toString();
+  assert.match(lua, /if type\(GetCVar\) ~= "function" then return; end/);
+  assert.doesNotMatch(lua, /GlueDialog:Hide\(/);
+  const backend = fs.readFileSync(path.resolve('tortoise-crew', 'next', 'src', 'main.mjs'), 'utf8');
+  assert.match(backend, /const useNativeLoader = native \|\| inspectNativeInstant/);
+  assert.match(backend, /manualLogin: !native/);
+  assert.match(backend, /const executable = useNativeLoader \?/);
+});
+
 test('native integration refuses untrusted VfPatcher DLL and avoids game mutation', async t => {
   const dir = fixture(t);
   const payload = path.join(dir, 'VfPatcher.dll');

@@ -248,9 +248,6 @@ async function play(account, password, remember, closeOnPlay = true, autoLogin =
       await installNativeInstant(gameDir, root, { gameRunning });
     const status = inspectNativeInstant(gameDir, root);
     native = status.installed;
-    if (native && status.upgradeAvailable) {
-      upgradeNativeInstant(gameDir, root, { gameRunning });
-    }
   }
   if (native && !remember) {
     throw new Error('Enable Remember password to use native instant login.');
@@ -261,9 +258,20 @@ async function play(account, password, remember, closeOnPlay = true, autoLogin =
     account, password, url: state.settings.crewApiUrl, native,
   });
   const manualAuthRequired = ticket.manualAuthRequired === true;
+  // Manual login still needs the verified client loader when its loose GlueXML
+  // is installed. Launching bare WoW.exe leaves that UI without its APIs.
+  const useNativeLoader = native || inspectNativeInstant(gameDir, root).installed;
   if (manualAuthRequired) {
     native = false;
     log('Starting ordinary WoW login; server authentication remains required.');
+  }
+  if (useNativeLoader) {
+    try {
+      upgradeNativeInstant(gameDir, root, { gameRunning, manualLogin: !native });
+    } catch (error) {
+      await ticket.prepared?.stop();
+      throw error;
+    }
   }
   // Save after Crew authentication, not after a later game launch succeeds:
   // clients that fail to start should still retain the verified credential.
@@ -291,7 +299,7 @@ async function play(account, password, remember, closeOnPlay = true, autoLogin =
     if (native) {
       clearReadyFile(gameDir);
     }
-    const executable = native ?
+    const executable = useNativeLoader ?
       path.join(gameDir, 'VanillaFixes.exe') : state.settings.wowPath;
     const child = spawn(executable, [], {
       // Play launches a normal visible game immediately. Authentication was
@@ -329,7 +337,7 @@ async function play(account, password, remember, closeOnPlay = true, autoLogin =
         log('Legacy executable retirement deferred: ' + error.name);
       }
     }
-    if (native) {
+    if (useNativeLoader) {
       // VanillaFixes starts WoW suspended, attaches the already-installed
       // ClassicAPI DLL and exits. It does not remain alive for the game
       // session, so the relay must outlive its launcher process.
@@ -397,7 +405,7 @@ async function play(account, password, remember, closeOnPlay = true, autoLogin =
         log('WoW auto-login unavailable: ' + error.name);
       }
     }
-    if (closeOnPlay && !native) {
+    if (closeOnPlay && !useNativeLoader) {
       // Close only the dedicated Edge/Chrome app window. The backend and game
       // relay must remain running while WoW is open.
       setTimeout(() => {
@@ -406,7 +414,7 @@ async function play(account, password, remember, closeOnPlay = true, autoLogin =
         }); } catch (error) { log('App window close deferred: ' + error.name); }
       }, 350);
     }
-    return { started: true, autoLoginRequested: autoLogin, manualAuthRequired,
+    return { started: true, autoLoginRequested: autoLogin && !manualAuthRequired, manualAuthRequired,
       nativeInstant: native, gameSessionPrepared: !!ticket.prepared,
       nativeHiddenUntilCharacterReady: false };
   } catch (error) {

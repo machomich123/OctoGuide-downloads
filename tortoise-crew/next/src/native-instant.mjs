@@ -35,9 +35,11 @@ function verifyPath(game, file) {
       throw new Error('Native instant login refuses linked files.');
   }
 }
-export function nativeFiles() {
+export function nativeFiles({ manualLogin = false } = {}) {
   return Object.fromEntries(ASSETS.map(name =>
-    [name, Buffer.from(nativeAssetText[name], 'utf8')]));
+    [name, Buffer.from(manualLogin && name === 'CrewInstantLogin.lua' ?
+      '-- Manual login: leave all original account and authentication handlers intact.\n' :
+      nativeAssetText[name], 'utf8')]));
 }
 export function verifyNativeClient(game, { requireLoader = true, requireClassic = true } = {}) {
   if (!fs.existsSync(path.join(game, 'WoW.exe')) ||
@@ -115,7 +117,7 @@ export async function ensureNativeRuntime(game, { fetcher = fetch, gameRunning =
   }catch(error){for(const name of added.reverse())fs.unlinkSync(path.join(game,name));throw error;}
 }
 
-export function inspectNativeInstant(game, root) {
+export function inspectNativeInstant(game, root, { manualLogin = false } = {}) {
   const marker = readJson(fileMarker(root), null);
   if (!marker || ![1, 2].includes(marker.version) || marker.game !== path.resolve(game) ||
       !Array.isArray(marker.files)) return { installed: false };
@@ -133,22 +135,22 @@ export function inspectNativeInstant(game, root) {
     upgradeAvailable: ASSETS.some(name => {
       const target = path.join(glueRoot(game), name);
       return !fs.existsSync(target) ||
-        digest(fs.readFileSync(target)) !== digest(nativeFiles()[name]);
+        digest(fs.readFileSync(target)) !== digest(nativeFiles({ manualLogin })[name]);
     }),
   };
 }
 
 // Migrate an owned v1 installation to the no-splash, character-ready v2
 // protocol. This backs up only our files and preserves other modifications.
-export function upgradeNativeInstant(game, root, { gameRunning = () => false } = {}) {
+export function upgradeNativeInstant(game, root, { gameRunning = () => false, manualLogin = false } = {}) {
   if (gameRunning()) throw new Error('Close WoW before upgrading its native UI.');
   game = path.resolve(game);
-  const status = inspectNativeInstant(game, root);
+  const status = inspectNativeInstant(game, root, { manualLogin });
   if (!status.installed) throw new Error('Native login is not installed.');
   if (!status.upgradeAvailable && status.protocol === 2) return { upgraded: false };
   const oldMarker = readJson(fileMarker(root));
   const entries = new Map(oldMarker.files.map(record => [record.relative, record]));
-  const assets = nativeFiles();
+  const assets = nativeFiles({ manualLogin });
   const changes = [];
   for (const [name, source] of Object.entries(assets)) {
     const target = path.join(glueRoot(game), name);
@@ -190,7 +192,7 @@ export function upgradeNativeInstant(game, root, { gameRunning = () => false } =
       ...oldMarker, version: 2, files: [...entries.values()],
       updatedUtc: new Date().toISOString(),
     });
-    const verified = inspectNativeInstant(game, root);
+    const verified = inspectNativeInstant(game, root, { manualLogin });
     if (!verified.installed || verified.upgradeAvailable)
       throw new Error('Native v2 upgrade verification failed.');
     return { upgraded: true, backupDir };

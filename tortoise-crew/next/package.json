@@ -1,6 +1,6 @@
 {
   "name": "tortoise-crew-next",
-  "version": "0.5.3",
+  "version": "0.5.4",
   "private": true,
   "type": "module",
   "description": "Standalone app-window launcher with secure GitHub addon catalog and updater",

@@ -37,6 +37,7 @@ AccountLogin_OnShow = function()
     if CrewOriginalOnShow then CrewOriginalOnShow(); end
     if CrewAttempted then return; end
     CrewAttempted = true;
+    if type(GetCVar) ~= "function" then return; end
     if GetCVar("realmList") ~= "127.0.0.1" then return; end
     local account = string.upper(GetCVar("accountName") or "");
     if account == "" or not CrewHasCredential(account) then
@@ -56,9 +57,9 @@ local CrewOriginalDialog = GlueDialog_Show;
 if CrewOriginalDialog then
     GlueDialog_Show = function(which, text, arg1, arg2)
         CrewOriginalDialog(which, text, arg1, arg2);
-        if CrewConnecting and (which == "STATUS" or which == "CANCEL") then
-            if GlueDialog then GlueDialog:Hide(); end
-        elseif CrewConnecting then CrewRestoreLogin("server-dialog"); end
+        if CrewConnecting and which ~= "STATUS" and which ~= "CANCEL" then
+            CrewRestoreLogin("server-dialog");
+        end
     end
 end
 
@@ -67,7 +68,7 @@ CharacterSelect_OnEvent = function(evt, a1, a2, a3, a4)
     if CrewOriginalCharacterEvent then CrewOriginalCharacterEvent(evt, a1, a2, a3, a4); end
     local name = evt or event;
     if name == "CHARACTER_LIST_UPDATE" and not CrewReady then
-        if not IsConnectedToServer() then return; end
+        if type(IsConnectedToServer) ~= "function" or not IsConnectedToServer() then return; end
         CrewReady = true; CrewConnecting = false;
         CrewSignal("character-list-ready");
         if type(AppendToFile) == "function" then
@@ -76,13 +77,14 @@ CharacterSelect_OnEvent = function(evt, a1, a2, a3, a4)
     end
 end
 
-local CrewWatch = CreateFrame("Frame");
-CrewWatch:SetScript("OnUpdate", function()
-    if not CrewConnecting then return; end
-    CrewElapsed = CrewElapsed + arg1;
-    -- Recovery on failure; no delay on the successful path.
-    if CrewElapsed > 8 then CrewRestoreLogin("connection-timeout"); end
-end);
+if type(CreateFrame) == "function" then
+    local CrewWatch = CreateFrame("Frame");
+    CrewWatch:SetScript("OnUpdate", function()
+        if not CrewConnecting then return; end
+        CrewElapsed = CrewElapsed + (tonumber(arg1) or 0);
+        if CrewElapsed > 8 then CrewRestoreLogin("connection-timeout"); end
+    end);
+end
 
 local CrewOriginalLogin = AccountLogin_Login;
 AccountLogin_Login = function()
