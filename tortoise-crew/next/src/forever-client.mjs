@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import https from 'node:https';
 import { publicCA, writePublicCA, ensureWindowsTrust } from './forever-trust.mjs';
 import { ensureEngine } from './forever-engine.mjs';
+import { parseForeverProgress } from './forever-progress.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 export const BUILD = '1.60.1.71309';
@@ -125,6 +126,22 @@ function tail(file) {
     } finally { fs.closeSync(fd); }
   } catch { return ''; }
 }
+function progress(file) {
+  try {
+    const fd = fs.openSync(file, 'r');
+    try {
+      const size = fs.fstatSync(fd).size;
+      const headSize = Math.min(size, 16384);
+      const head = Buffer.alloc(headSize);
+      fs.readSync(fd, head, 0, headSize, 0);
+      if (size <= headSize) return parseForeverProgress(head.toString('utf8'));
+      const start = Math.max(headSize, size - 262144);
+      const rest = Buffer.alloc(size - start);
+      fs.readSync(fd, rest, 0, rest.length, start);
+      return parseForeverProgress(head.toString('utf8') + '\n' + rest.toString('utf8'));
+    } finally { fs.closeSync(fd); }
+  } catch { return parseForeverProgress(''); }
+}
 export function foreverStatus(root) {
   const p = paths(root);
   let job = read(p.state);
@@ -138,7 +155,8 @@ export function foreverStatus(root) {
   } catch {}
   return {build: BUILD, directory: CLIENT, engineAvailable: true, installedBuild,
     executablePresent: fs.existsSync(path.join(CLIENT,'_forever_','Wow.exe')),
-    running, job, log: tail(p.log), realmReady: true, playing: !!playing, playStatus};
+    running, job, progress: running ? progress(p.log) : null,
+    log: tail(p.log), realmReady: true, playing: !!playing, playStatus};
 }
 export function beginForeverJob(root, action) {
   if (!ACTIONS.has(action)) throw new Error('Unknown Forever client operation.');

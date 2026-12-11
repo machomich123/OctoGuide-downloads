@@ -1,7 +1,7 @@
 {
-    "version":  "0.5.0",
-    "bundleUrl":  "https://raw.githubusercontent.com/machomich123/OctoGuide-downloads/main/tortoise-crew/next/crew-next-0.5.0.zip",
-    "sha256":  "2257FA1370F80DD52B454148ABFCE5F99F4FA5D1ECFA7A794F11D80DD7AD1C57",
+    "version":  "0.5.1",
+    "bundleUrl":  "https://raw.githubusercontent.com/machomich123/OctoGuide-downloads/main/tortoise-crew/next/crew-next-0.5.1.zip",
+    "sha256":  "AB628B0BD489F7C586D5AA3A50F7A70BFBE6F0EC2A127E8ECC15D683D17EB3D1",
     "bootstrapSha256":  "ABCCB654EAA6E71CD654CE9F9405A8F0FBFEED088AD400068866AF32A58B4BC2",
     "extractorSha256":  "22DC3ECA3F3C011C87D0E72936B9A53A749EA4D6A3DE7A93E1149539D0D1D254",
     "format":  "crew-next-v1"

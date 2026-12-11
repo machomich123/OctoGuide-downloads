@@ -236,3 +236,24 @@ input:not([type="checkbox"]),select,.results { background:var(--bg); border-colo
   #refreshPresence { display:none; }
 }
 @media (prefers-reduced-motion:reduce) { *,*::before { animation-duration:.01ms!important; transition-duration:.01ms!important; } }
+
+/* The desktop window itself is the frame. No inset application card. */
+body { padding:0; }
+.layout { width:100%; height:100%; border:0; border-radius:0; box-shadow:none; }
+.game-dock { justify-content:flex-end; }
+.download-progress { flex:1 1 220px; min-width:0; align-self:center; }
+.download-progress[hidden] { display:none!important; }
+.download-meta { display:flex; flex-wrap:wrap; justify-content:space-between; gap:4px 12px; color:var(--text); font-size:12px; margin-bottom:6px; font-variant-numeric:tabular-nums; }
+.download-progress progress { display:block; width:100%; height:12px; appearance:none; border:1px solid var(--line); border-radius:99px; overflow:hidden; background:var(--bg); }
+.download-progress progress::-webkit-progress-bar { background:var(--bg); }
+.download-progress progress::-webkit-progress-value { background-color:var(--theme-glow); background-image:linear-gradient(90deg,var(--theme-light),var(--theme-glow)); border-radius:99px; }
+.download-progress progress:indeterminate::-webkit-progress-bar { background:linear-gradient(90deg,var(--bg) 25%,var(--theme-light) 50%,var(--bg) 75%); background-size:200% 100%; animation:download-pulse 1.8s linear infinite; }
+@keyframes download-pulse { to { background-position:-200% 0; } }
+.settings-card { max-width:800px; }
+.avatar-dialog { width:min(480px,94vw); max-height:90vh; overflow:auto; background:var(--surface); border:1px solid var(--line); border-radius:14px; color:var(--text); padding:20px; }
+.avatar-dialog::backdrop { background:#0009; }
+.avatar-grid { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:10px; }
+.avatar-option { display:grid; place-items:center; padding:7px; aspect-ratio:1; border-radius:10px; }
+.avatar-option .portrait { width:100%; height:auto; aspect-ratio:1; }
+.avatar-option[aria-pressed="true"] { border-color:var(--mint); box-shadow:0 0 0 1px var(--mint); }
+@media(max-width:720px) { .download-progress { flex:1 1 100%; } .avatar-grid { gap:6px; } }

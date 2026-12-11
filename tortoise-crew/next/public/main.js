@@ -51,21 +51,50 @@ for (const button of document.querySelectorAll('.nav')) {
       document.body.dataset.game = button.dataset.tab;
   });
 }
-const portraits = { MICHAEL: 10, JAYKE: 0, BERNARD: 3, AUGUST: 4 };
-function portraitStyle(element, user) {
-  const index = portraits[user] ?? 10;
+let portraits = { MICHAEL: 10, JAYKE: 0, BERNARD: 3, AUGUST: 4 };
+function positionPortrait(element, index) {
   element.style.backgroundPosition = ((index % 4) * 100 / 3) + '% ' +
     (Math.floor(index / 4) * 100 / 3) + '%';
+}
+function portraitStyle(element, user) {
+  positionPortrait(element, portraits[user] ?? 10);
 }
 function refreshProfile() {
   $('profileName').textContent = account() || 'Select account';
   portraitStyle(document.querySelector('.profile-portrait'), account());
 }
 $('profileButton').addEventListener('click', () => {
-  document.querySelector('[data-tab="realm"]').click();
-  $('accountPanel').open = true;
-  $('account').focus();
+  if (!account()) return openSettings('account');
+  $('avatarGrid').replaceChildren();
+  $('avatarFeedback').textContent = '';
+  for (let index = 0; index < 16; index++) {
+    const button = document.createElement('button'), face = document.createElement('span');
+    button.className = 'avatar-option';
+    button.setAttribute('aria-label', 'Portrait ' + (index + 1));
+    button.setAttribute('aria-pressed', String(index === portraits[account()]));
+    face.className = 'portrait';
+    positionPortrait(face, index);
+    button.append(face);
+    button.addEventListener('click', async () => {
+      for (const item of $('avatarGrid').children) item.disabled = true;
+      try {
+        const result = await api('setAvatar', { index });
+        portraits = result.avatars;
+        refreshProfile(); renderPresence();
+        $('avatarDialog').close();
+      } catch (error) { $('avatarFeedback').textContent = error.message; }
+      finally { for (const item of $('avatarGrid').children) item.disabled = false; }
+    });
+    $('avatarGrid').append(button);
+  }
+  $('avatarDialog').showModal();
 });
+$('closeAvatar').addEventListener('click', () => $('avatarDialog').close());
+function openSettings(id) {
+  document.querySelector('[data-tab="settings"]').click();
+  $(id).scrollIntoView({ block: 'center' });
+  $(id).focus();
+}
 $('modsButton').addEventListener('click', () => {
   document.querySelector('[data-tab="addons"]').click();
   selectAddonTab('packs');
@@ -135,6 +164,8 @@ for (const field of ['remember', 'useSaved', 'autoLogin', 'closeOnPlay'])
     saveAccountPreferences().catch(error => message(error.message, true)));
 protect($('refreshPresence'), updatePresence);
 protect($('play'), async () => {
+  if (!account()) return openSettings('account');
+  if (!$('useSaved').checked && !$('password').value) return openSettings('password');
   const result = await run('play', { username: account(), password: $('password').value,
     remember: $('remember').checked, useSaved: $('useSaved').checked,
     autoLogin: $('autoLogin').checked,
@@ -152,6 +183,7 @@ protect($('play'), async () => {
 protect($('saveClient'), async () => {
   const saved = await run('setClient', { wowPath: $('wowPath').value }, 'Client verification');
   $('wowLocation').textContent = saved.settings.wowPath;
+  refreshClientIndicator();
   void refreshAddonUpdateCount();
 });
 function showNativeStatus(native) {
@@ -718,6 +750,7 @@ async function initial() {
     const option = new Option(user, user, false, user === state.settings.username);
     $('account').add(option);
   }
+  if (state.avatars) portraits = state.avatars;
   refreshProfile();
   savedAccountSet = new Set(state.savedAccounts);
   accountPreferenceMap = state.preferences || {};
@@ -743,41 +776,70 @@ async function initial() {
 initial().catch(error => message(error.message, true));
 
 // Forever client jobs run independently of the launcher window.
+let latestForever = null;
+let foreverBusy = false;
+function etaLabel(seconds) {
+  if (!Number.isFinite(seconds) || seconds < 0) return '—';
+  const minutes = Math.ceil(seconds / 60);
+  return minutes >= 60 ? Math.floor(minutes / 60) + 'h ' + minutes % 60 + 'm' : minutes + 'm';
+}
 async function refreshForever() {
   try {
     const s = await api('foreverStatus');
+    latestForever = s;
     $('foreverDirectory').textContent = s.directory + ' | pinned ' + s.build;
+    const installed = s.executablePresent && s.installedBuild === s.build;
     $('foreverStatus').textContent = s.running ? 'Working: ' + (s.job.action || 'install') :
-      (s.playStatus || ((s.job.status || (s.installedBuild === s.build ? 'Ready to play' : 'Not installed')) + (s.installedBuild ? ' | installed build ' + s.installedBuild : '')));
+      (s.playStatus || (s.job.status === 'failed' ? 'Last client job failed · see Settings to retry' :
+        installed ? 'Ready to play' : 'Client not installed'));
     $('foreverInstall').disabled = s.running || s.playing || !s.engineAvailable;
     $('foreverVerify').disabled = s.running || s.playing || !s.engineAvailable || !s.executablePresent;
-    $('foreverPlay').disabled = s.running || s.playing || !s.realmReady || !s.executablePresent || s.installedBuild !== s.build;
-    $('foreverPlay').textContent = s.running ? 'WORKING…' : s.playing ? 'PLAYING' : 'PLAY';
-    const installed = s.executablePresent && s.installedBuild === s.build;
-    $('foreverIndicator').classList.toggle('working', Boolean(s.running));
-    $('foreverIndicator').classList.toggle('ready', Boolean(installed && !s.running));
-    $('foreverDockStatus').textContent = s.running ? 'Client job running' : installed ? 'Client installed' : 'Download required';
-    if (!installed && !s.running) $('foreverPanel').open = true;
-    $('foreverLog').textContent = s.log || 'No installation output yet.';
-  } catch (error) { $('foreverStatus').textContent = error.message; }
+    $('foreverPlay').disabled = foreverBusy || s.running || s.playing || (installed ? !s.realmReady : !s.engineAvailable);
+    $('foreverPlay').textContent = s.running ? 'WORKING…' : s.playing ? 'PLAYING' : installed ? 'PLAY' : 'INSTALL';
+    $('foreverProgress').hidden = !s.running;
+    if (s.running) {
+      const p = s.progress || {};
+      const bar = $('foreverIndicator');
+      if (Number.isFinite(p.percent)) bar.value = p.percent;
+      else bar.removeAttribute('value');
+      $('foreverDockStatus').textContent = s.job?.action === 'verify' ? 'Verifying files' : p.phase || 'Preparing client';
+      $('foreverMetrics').textContent = (Number.isFinite(p.percent) ? '~' + p.percent.toFixed(1) + '%' : '—%') +
+        ' · ' + (Number.isFinite(p.speed) ? p.speed.toFixed(1) : '—') + ' MB/s · ETA ' + etaLabel(p.etaSeconds);
+    }
+  } catch (error) { $('foreverStatus').textContent = error.message; $('foreverPlay').disabled = true; }
 }
 for (const [id, action] of [['foreverInstall','foreverInstall'],['foreverVerify','foreverVerify']]) {
   protect($(id), async () => {
-    await run(action, {}, 'Forever client job');
+    await run(action, {}, 'Start Forever client job');
+    message('Forever client job started.');
     await refreshForever();
   });
 }
 document.querySelector('[data-tab="forever"]').addEventListener('click',refreshForever);
-protect($('foreverPlay'), async () => {
+document.querySelector('[data-tab="settings"]').addEventListener('click',refreshForever);
+$('foreverPlay').addEventListener('click', async () => {
+  if (foreverBusy || !latestForever || latestForever.running || latestForever.playing) return;
   const input = $('foreverPassword');
-  try { await run('foreverPlay', {password: input.value}, 'Play Forever'); }
-  finally { input.value = ''; await refreshForever(); }
+  const installed = latestForever.executablePresent && latestForever.installedBuild === latestForever.build;
+  if (installed && !account()) return openSettings('account');
+  if (installed && !savedAccountSet.has(account()) && !input.value) return openSettings('foreverPassword');
+  foreverBusy = true;
+  $('foreverPlay').disabled = true;
+  try {
+    if (installed) await run('foreverPlay', {password: input.value}, 'Play Forever');
+    else {
+      $('foreverProgress').hidden = false;
+      $('foreverIndicator').removeAttribute('value');
+      $('foreverDockStatus').textContent = 'Preparing client';
+      $('foreverMetrics').textContent = '—% · — MB/s · ETA —';
+      await run('foreverInstall', {}, 'Start Forever client job');
+      message('Forever client job started.');
+    }
+  } catch { /* status line reports errors */ }
+  finally { if (installed) input.value = ''; foreverBusy = false; await refreshForever(); }
 });
-setInterval(() => { if ($('forever').classList.contains('active')) void refreshForever(); }, 2000);
+setInterval(() => { if ($('forever').classList.contains('active') || $('settings').classList.contains('active')) void refreshForever(); }, 2000);
 function refreshClientIndicator() {
   const installed = Boolean($('wowPath').value.trim());
-  $('tortoiseIndicator').classList.toggle('ready', installed);
-  $('tortoiseDockStatus').textContent = installed ? 'Client configured' : 'Select game client in Settings';
   $('realmReady').textContent = installed ? 'Tortoise WoW · Client configured' : 'Tortoise WoW · Client not configured';
 }
-$('saveClient').addEventListener('click', () => setTimeout(refreshClientIndicator, 1500));

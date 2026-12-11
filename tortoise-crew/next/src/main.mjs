@@ -1,6 +1,7 @@
 import http from 'node:http';
 import { foreverStatus, beginForeverJob, playForever } from './forever-client.mjs';
 import { crewArt } from './crew-art.mjs';
+import { avatars, setAvatar } from './avatars.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
@@ -417,7 +418,7 @@ async function operate(action, args) {
     case 'foreverVerify': return beginForeverJob(root, 'verify');
     case 'foreverPlay': {
       const account = state.settings.username;
-      if (!ACCOUNTS.includes(account)) throw new Error('Select your Crew account in the Tortoise WoW tab.');
+      if (!ACCOUNTS.includes(account)) throw new Error('Select your Crew account in Settings.');
       return playForever(root, account, String(args.password || '') || readCredential(root, account));
     }
     case 'state': {
@@ -436,7 +437,7 @@ async function operate(action, args) {
         savedAccounts: saved,
         preferences: Object.fromEntries(ACCOUNTS.map(account =>
           [account, accountPreferences(root, account, saved.includes(account))])),
-        version: NEXT_VERSION };
+        avatars: avatars(root), version: NEXT_VERSION };
     }
     case 'handshake':
       fs.mkdirSync(root, { recursive: true });
@@ -447,6 +448,8 @@ async function operate(action, args) {
       addSetting('username', String(args.username || '').toUpperCase());
       prepareSavedAccount(true);
       return { settings: state.settings };
+    case 'setAvatar':
+      return { avatars: setAvatar(root, state.settings.username, args.index) };
     case 'setPreferences': {
       const account = String(args.account || '').toUpperCase();
       const preferences = setAccountPreferences(root, account, args.values,

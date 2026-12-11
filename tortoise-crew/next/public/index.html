@@ -28,7 +28,7 @@
           <button class="nav" data-tab="forever">FOREVER WOW</button>
         </nav>
         <div class="topbar-status">
-          <button id="profileButton" class="profile-button" title="Manage selected account"><span class="portrait profile-portrait"></span><span id="profileName">Account</span></button>
+          <button id="profileButton" class="profile-button" title="Change avatar"><span class="portrait profile-portrait"></span><span id="profileName">Account</span></button>
           <button class="nav" data-tab="settings">⚙ SETTINGS</button>
         </div>
       </div>
@@ -39,37 +39,11 @@
           <p id="serviceStatus">● Checking realm…</p>
           <p id="realmReady">Tortoise WoW · Checking client…</p>
         </div>
-        <details class="surface account-panel" id="accountPanel">
-          <summary>Account &amp; launch preferences</summary>
-          <label>CREW ACCOUNT<select id="account"></select></label>
-          <label>GAME PASSWORD<input type="password" id="password" autocomplete="current-password" placeholder="Your existing game password" maxlength="16"></label>
-          <label class="check"><input type="checkbox" id="useSaved"> Use locally encrypted password for the selected account</label>
-          <label class="check"><input type="checkbox" id="remember"> Save successfully verified password on this Windows profile</label>
-          <label class="check"><input type="checkbox" id="autoLogin" checked> Auto-login to WoW using the saved game password</label>
-          <p id="instantLoginStatus" class="footnote">Checking whether native instant login is installed…</p>
-          <p id="preAuthStatus" class="footnote">Checking saved account verification…</p>
-          <label class="check"><input type="checkbox" id="closeOnPlay" checked> Close the launcher window when WoW starts</label>
-          <p id="wowLocation" class="footnote">No WoW.exe selected</p>
-          <button id="homeUpdateAll" disabled>Update all addons (…)</button>
-          <p class="footnote">Your account is verified while this launcher is open, with no WoW process running. After Play, the game starts hidden and appears when Character Selection is ready. Failed login attempts fall back to normal WoW login.</p>
-        </details>
-        <div class="game-dock"><div class="game-status"><span id="tortoiseIndicator" class="status-track"></span><span id="tortoiseDockStatus">Checking client…</span></div><button id="play" class="primary play-button">PLAY</button></div>
+        <div class="game-dock"><button id="play" class="primary play-button">PLAY</button></div>
       </section>
       <section id="forever" class="panel">
         <div class="hero"><span class="eyebrow">YOUR SECOND WORLD</span><h1>WORLD OF WARCRAFT: FOREVER</h1><p id="foreverStatus" aria-live="polite">Checking installation...</p><p>Build 71309 · Separate game installation</p></div>
-        <details class="surface account-panel" id="foreverPanel">
-          <summary>Client, account &amp; installation details</summary>
-          <p class="footnote" id="foreverDirectory">Loading client path...</p>
-          <div class="actions">
-            <button id="foreverInstall" class="primary">Download / resume / repair</button>
-            <button id="foreverVerify">Verify files</button>
-            <input id="foreverPassword" type="password" autocomplete="current-password" aria-label="Crew password" placeholder="Crew password if not saved">
-          </div>
-          <p class="footnote">Downloads use the exact pinned build and Blizzard CDN. Your Tortoise client and addons are not changed. Repair reuses intact files.</p>
-          <pre class="results" id="foreverLog" aria-live="polite">No installation output yet.</pre>
-          <p class="footnote">Uses your selected Crew account. On first Play, Windows may ask you to approve the Forever Crew private TLS CA for pl3.plugged.host. Approve only that certificate; the game then starts automatically.</p>
-        </details>
-        <div class="game-dock"><div class="game-status"><span id="foreverIndicator" class="status-track"></span><span id="foreverDockStatus">Checking client…</span></div><button id="foreverPlay" class="primary play-button" disabled>PLAY</button></div>
+        <div class="game-dock"><div id="foreverProgress" class="download-progress" hidden><div class="download-meta"><span id="foreverDockStatus">Preparing…</span><span id="foreverMetrics">—% · — MB/s · ETA —</span></div><progress id="foreverIndicator" max="100" aria-label="Forever client job progress"></progress></div><button id="foreverPlay" class="primary play-button" disabled>PLAY</button></div>
       </section>
       <section id="addons" class="panel">
         <div class="addon-head">
@@ -132,6 +106,31 @@
       </section>
       <section id="settings" class="panel">
         <h1>Launcher <em>settings.</em></h1>
+        <div class="surface settings-card" id="accountPanel">
+          <h2>Tortoise WoW · Account &amp; launch preferences</h2>
+          <label>CREW ACCOUNT<select id="account"></select></label>
+          <label>GAME PASSWORD<input type="password" id="password" autocomplete="current-password" placeholder="Your existing game password" maxlength="16"></label>
+          <label class="check"><input type="checkbox" id="useSaved"> Use locally encrypted password for the selected account</label>
+          <label class="check"><input type="checkbox" id="remember"> Save successfully verified password on this Windows profile</label>
+          <label class="check"><input type="checkbox" id="autoLogin" checked> Auto-login to WoW using the saved game password</label>
+          <p id="instantLoginStatus" class="footnote">Checking whether native instant login is installed…</p>
+          <p id="preAuthStatus" class="footnote">Checking saved account verification…</p>
+          <label class="check"><input type="checkbox" id="closeOnPlay" checked> Close the launcher window when WoW starts</label>
+          <p id="wowLocation" class="footnote">No WoW.exe selected</p>
+          <button id="homeUpdateAll" disabled>Update all addons (…)</button>
+          <p class="footnote">Your account is verified while this launcher is open, with no WoW process running. After Play, the game starts hidden and appears when Character Selection is ready. Failed login attempts fall back to normal WoW login.</p>
+        </div>
+        <div class="surface settings-card" id="foreverPanel">
+          <h2>Forever WoW · Client &amp; account</h2>
+          <p class="footnote" id="foreverDirectory">Loading client path...</p>
+          <div class="actions">
+            <button id="foreverInstall" class="primary">Download / resume / repair</button>
+            <button id="foreverVerify">Verify files</button>
+          </div>
+          <label>CREW PASSWORD<input id="foreverPassword" type="password" autocomplete="current-password" placeholder="Crew password if not saved"></label>
+          <p class="footnote">Downloads use the pinned build and Blizzard CDN. Repair reuses intact files. Your Tortoise client and addons are not changed.</p>
+          <p class="footnote">On first Play, Windows may ask you to approve the Forever Crew private TLS CA for pl3.plugged.host. Approve only that certificate.</p>
+        </div>
         <div class="surface">
           <p class="footnote" id="settingsVersion">Installed launcher version: loading…</p>
           <label>VERIFIED 1.18.1 CLIENT EXECUTABLE<input id="wowPath" type="text" placeholder="C:\Games\client-turtle\WoW.exe"></label>
@@ -152,6 +151,12 @@
           <p class="footnote" id="updateStatus">Launcher updates are checked on startup. The previous version is kept for recovery.</p>
         </div>
       </section>
+      <dialog id="avatarDialog" class="avatar-dialog" aria-labelledby="avatarTitle">
+        <div class="detail-head"><h2 id="avatarTitle">Choose your avatar</h2><button id="closeAvatar" class="small">Close</button></div>
+        <p class="footnote">Choose one of 16 portraits for your selected account on this PC.</p>
+        <div id="avatarGrid" class="avatar-grid"></div>
+        <p id="avatarFeedback" role="status" class="footnote"></p>
+      </dialog>
       <footer class="launcher-footer"><div class="footer-actions"><button class="nav" data-tab="addons">⚙ ADDONS</button><button id="modsButton">⚒ MODS</button></div><span id="launcherVersion" class="launcher-version" aria-label="Installed launcher version">v…</span><p id="message" class="feedback" role="status" aria-live="polite">Tortoise Crew Launcher ready.</p></footer>
     </main>
   </div>
