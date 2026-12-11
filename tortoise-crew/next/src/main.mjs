@@ -130,7 +130,7 @@ async function refreshCrewEndpoint() {
 }
 
 function prepareSavedAccount(force = false) {
-  if (gameRunning()) return;
+  if (state.gameStartPending || gameRunning()) return;
   if (!force && preflight.status(state.settings.username).status === 'verifying') return;
   state.lastPrepareAttempt = Date.now();
   const account = state.settings.username;
@@ -172,7 +172,11 @@ function prepareSavedAccount(force = false) {
   // All work happens in the launcher; this never starts a game process.
   void preflight.prepare({
     account, password, url: state.settings.crewApiUrl, native, fromSaved: true,
-  }).then(result => { if (result.verified) log('Launcher account verified and credentials prepared.'); })
+  }).then(result => {
+    if (result.verified) log(preflight.status(account).manualAuthRequired ?
+      'Crew account verified; WoW requires interactive authentication.' :
+      'Launcher account verified and credentials prepared.');
+  })
     .catch(error => log('Launcher preflight unavailable: ' + error.message));
 }
 
@@ -256,6 +260,11 @@ async function play(account, password, remember, closeOnPlay = true, autoLogin =
   const ticket = await preflight.takeTicket({
     account, password, url: state.settings.crewApiUrl, native,
   });
+  const manualAuthRequired = ticket.manualAuthRequired === true;
+  if (manualAuthRequired) {
+    native = false;
+    log('Starting ordinary WoW login; server authentication remains required.');
+  }
   // Save after Crew authentication, not after a later game launch succeeds:
   // clients that fail to start should still retain the verified credential.
   if (remember && !ticket.fromSaved) {
@@ -278,7 +287,7 @@ async function play(account, password, remember, closeOnPlay = true, autoLogin =
   state.relay = relay;
   state.nativeLastError = '';
   try {
-    configureGame(gameDir, account, autoLogin, ticket.prepared?.realm.name);
+    configureGame(gameDir, account, autoLogin && !manualAuthRequired, ticket.prepared?.realm.name);
     if (native) {
       clearReadyFile(gameDir);
     }
@@ -304,7 +313,7 @@ async function play(account, password, remember, closeOnPlay = true, autoLogin =
     if (fs.existsSync(migrated)) {
       try {
         const record = readJson(migrated);
-        if (record.cleanupPendingFirstVerifiedGameStart &&
+        if (!manualAuthRequired && record.cleanupPendingFirstVerifiedGameStart &&
             record.oldLauncher === path.join(previous, 'TortoiseCrewLauncher.exe')) {
           // Preserve user settings, DPAPI credentials and any recovery artifacts.
           // Delete only the obsolete executable after an authenticated game launch.
@@ -370,7 +379,7 @@ async function play(account, password, remember, closeOnPlay = true, autoLogin =
         void stopGame();
       });
     }
-    if (autoLogin && !native) {
+    if (autoLogin && !native && !manualAuthRequired) {
       // The signed Windows helper waits until *this* WoW process has an active
       // window. It never receives credentials via command-line arguments.
       // If focus cannot be verified, WoW stays open for manual login.
@@ -397,7 +406,7 @@ async function play(account, password, remember, closeOnPlay = true, autoLogin =
         }); } catch (error) { log('App window close deferred: ' + error.name); }
       }, 350);
     }
-    return { started: true, autoLoginRequested: autoLogin,
+    return { started: true, autoLoginRequested: autoLogin, manualAuthRequired,
       nativeInstant: native, gameSessionPrepared: !!ticket.prepared,
       nativeHiddenUntilCharacterReady: false };
   } catch (error) {

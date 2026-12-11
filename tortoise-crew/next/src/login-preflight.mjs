@@ -31,6 +31,7 @@ export class LoginPreflight {
         this.usable(this.ready)),
       gameSessionPrepared: !!(this.ready?.prepared?.usable()),
       charactersPrefetched: !!this.ready?.prepared?.world?.characterList,
+      manualAuthRequired: !!(this.ready?.account === account && this.usable(this.ready) && this.ready.manualAuthRequired),
     };
   }
 
@@ -72,15 +73,23 @@ export class LoginPreflight {
       const token = await this.authenticate(url, account, password);
       if (native) await this.provision(account, password);
       if (generation !== this.generation) return;
-      const prepared = native && this.prepareSession ?
-        await this.prepareSession({ account, password, url, token }) : null;
+      let prepared = null, manualAuthRequired = false;
+      try {
+        if (native && this.prepareSession)
+          prepared = await this.prepareSession({ account, password, url, token });
+      } catch (error) {
+        // Only the explicit server security challenge permits this fallback.
+        // Keep the Crew token but never synthesize a game authentication proof.
+        if (error?.code !== 'WOW_MANUAL_AUTH_REQUIRED') throw error;
+        manualAuthRequired = true;
+      }
       if (generation !== this.generation) { await prepared?.stop(); return; }
       this.ready = {
         account, digest, token, prepared, fromSaved, url,
         expires: this.now() + this.validMs,
-        native,
+        native, manualAuthRequired,
       };
-      this.state = 'ready';
+      this.state = manualAuthRequired ? 'manual-auth' : 'ready';
     })();
     this.pending = { digest, promise: task };
     try {

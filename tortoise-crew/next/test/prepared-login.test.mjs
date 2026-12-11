@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import net from 'node:net';
 import crypto from 'node:crypto';
-import { interleave, fromLE, clientProof, clientSession, serverChallenge, worldProof } from '../src/wow-srp.mjs';
+import { interleave, fromLE, clientProof, clientSession, serverChallenge, worldProof, N_BYTES } from '../src/wow-srp.mjs';
 import { PreparedLogin, CLIENT_ATTACH_GRACE_MS, validateAddonBlob, addonFingerprint } from '../src/prepared-login.mjs';
 import { authenticateWoW, WorldWire, OP, localAuth, authSessionPayload, addonInfoBlob, u32 } from '../src/wow-session.mjs';
 import { LoginPreflight } from '../src/login-preflight.mjs';
@@ -177,4 +177,42 @@ test('preflight disposes superseded sessions and reuses saved credentials only f
   await preflight.prepare(input);const ticket=await preflight.takeTicket(input);
   preflight.invalidate();assert.equal(stopCount,1,'consumed session belongs to the game until it exits');
   await ticket.prepared.stop();assert.equal(stopCount,2);
+});
+
+test('PIN challenge stops prepared SRP before sending any proof and preserves interactive login', async t => {
+  let proofSent = false;
+  const port = await listener(t, socket => {
+    socket.once('data', () => {
+      socket.on('data', () => { proofSent = true; });
+      const challenge = serverChallenge('TESTER', 'example');
+      socket.write(Buffer.concat([Buffer.from([0,0,0]), challenge.B,
+        Buffer.from([1,7,32]), N_BYTES, challenge.salt, Buffer.alloc(16),
+        Buffer.from([1]), Buffer.alloc(20)]));
+    });
+  });
+  const preflight = new LoginPreflight({
+    authenticate: async () => 'a'.repeat(64),
+    provision: async () => {},
+    prepareSession: async () => authenticateWoW(await connect(port), 'TESTER', 'example'),
+  });
+  const input = {account:'TESTER',password:'example',url:'https://example.test',native:true,fromSaved:true};
+  await preflight.prepare(input);
+  assert.equal(preflight.status('TESTER').status, 'manual-auth');
+  assert.equal(preflight.status('TESTER').manualAuthRequired, true);
+  assert.equal(preflight.status('TESTER').gameSessionPrepared, false);
+  const ticket = await preflight.takeTicket(input);
+  assert.equal(ticket.manualAuthRequired, true);
+  assert.equal(ticket.prepared, null);
+  assert.equal(proofSent, false);
+});
+
+test('unrelated errors and rejected Crew credentials never permit a fallback ticket', async () => {
+  const input = {account:'TESTER',password:'example',url:'https://example.test',native:true};
+  for (const authenticate of [async () => { throw new Error('Rejected'); }, async () => 'a'.repeat(64)]) {
+    const preflight = new LoginPreflight({authenticate, provision:async()=>{},
+      prepareSession:async()=>{throw new Error('Server proof mismatch');}});
+    await assert.rejects(()=>preflight.takeTicket(input));
+    assert.equal(preflight.status('TESTER').verified,false);
+    assert.equal(preflight.status('TESTER').manualAuthRequired,false);
+  }
 });

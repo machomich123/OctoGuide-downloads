@@ -203,7 +203,10 @@ protect($('play'), async () => {
     $('useSaved').disabled = false;
     $('useSaved').checked = true;
   }
-  if (result.nativeInstant) {
+  if (result.manualAuthRequired) {
+    message('WoW opened. Complete the server authentication in the game.');
+    if ($('closeOnPlay').checked) window.close();
+  } else if (result.nativeInstant) {
     message('WoW is starting hidden. Character Selection will appear when ready.');
   } else if ($('closeOnPlay').checked) window.close();
 });
@@ -227,6 +230,7 @@ async function updatePreAuthStatus() {
     idle: 'Login preparation: enter or select a saved password.',
     verifying: 'Preparing your game session…',
     ready: 'Account verified. Ready for Play; WoW is not running.',
+    'manual-auth': 'Crew account verified. Press Play and complete the server authentication in WoW.',
     unavailable: 'Pre-verification unavailable. Play will retry securely.',
   };
   $('preAuthStatus').textContent = state.gameSessionPrepared ?

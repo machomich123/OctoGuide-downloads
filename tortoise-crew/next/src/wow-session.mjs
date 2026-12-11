@@ -64,7 +64,12 @@ export async function authenticateWoW(stream, account, password, build = 7272) {
     if (!equal(g, Buffer.from([7])) || !equal(n, N_BYTES)) throw new Error('Unsupported SRP parameters.');
     const salt = await io.read(32); await io.read(16);
     const flags = (await io.read(1))[0];
-    if (flags !== 0) throw new Error('Additional account authentication required.');
+    if (flags !== 0) {
+      const error = new Error('Additional account authentication required.');
+      error.code = 'WOW_MANUAL_AUTH_REQUIRED';
+      error.securityFlags = flags;
+      throw error;
+    }
     const srp = clientSession(account, password, salt, B);
     try {
       // Turtle 1.18.1 is build 7272 using the Vanilla wire layout.
