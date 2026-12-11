@@ -33,12 +33,16 @@ export function validateUpdateManifest(manifest) {
 
 async function fetchBytes(url, limit, timeoutMs = 12000) {
   const metadata = url.startsWith(UPDATE_URL+'?nonce=');
-  const target = metadata ?
+  let target = metadata ?
     'https://api.github.com/repos/machomich123/OctoGuide-downloads/contents/tortoise-crew/next/update.json?ref=main&nonce='+url.split('nonce=')[1] :
     url.replace('/main/tortoise-crew/','/refs/heads/main/tortoise-crew/');
-  const response = await fetch(target, { cache: 'no-store',
+  let response = await fetch(target, { cache: 'no-store',
     headers:metadata?{Accept:'application/vnd.github.raw+json','Cache-Control':'no-cache'}:{},
     signal: AbortSignal.timeout(timeoutMs) });
+  if (metadata && [403,429,503].includes(response.status)) {
+    target = url.replace('/main/tortoise-crew/','/refs/heads/main/tortoise-crew/');
+    response = await fetch(target,{cache:'no-store',signal:AbortSignal.timeout(timeoutMs)});
+  }
   if (!response.ok || response.url !== target) throw new Error('GitHub update unavailable.');
   if (Number(response.headers.get('content-length') || 0) > limit)
     throw new Error('Launcher update exceeds expected size.');

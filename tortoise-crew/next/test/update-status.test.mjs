@@ -34,3 +34,12 @@ test('invalid, unavailable or redirected metadata never reports up to date', asy
     async () => reply('https://example.test/update.json', manifest('0.5.4')),
   ]) await assert.rejects(launcherUpdateStatus('0.5.4', { request }));
 });
+test('rate limited API uses explicit raw branch manifest and validates release',async()=>{
+  const urls=[];
+  const request=async url=>{
+    urls.push(url);
+    return url.includes('api.github.com')?reply(url,{},403):reply(url,manifest('0.6.2'));
+  };
+  assert.equal((await launcherUpdateStatus('0.6.0',{request})).latest,'0.6.2');
+  assert.match(urls[1],/refs\/heads\/main\/tortoise-crew\/next\/update\.json/);
+});

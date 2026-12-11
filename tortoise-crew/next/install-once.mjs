@@ -26,12 +26,16 @@ async function getBytes(url, max) {
   if (!url.startsWith(BASE) || url.includes('#') || (url.includes('?') && !freshSource))
     throw new Error('Unexpected GitHub launcher URL.');
   const isManifest = url.startsWith(BASE + 'update.json?nonce=');
-  const freshUrl = isManifest ?
+  let freshUrl = isManifest ?
     'https://api.github.com/repos/machomich123/OctoGuide-downloads/contents/tortoise-crew/next/update.json?ref=main&nonce=' + url.split('nonce=')[1] :
     url.replace('/main/tortoise-crew/', '/refs/heads/main/tortoise-crew/');
-  const response = await fetch(freshUrl, { cache: 'no-store',
+  let response = await fetch(freshUrl, { cache: 'no-store',
     headers: isManifest ? { Accept: 'application/vnd.github.raw+json', 'Cache-Control': 'no-cache' } : {},
     signal: AbortSignal.timeout(25000) });
+  if(isManifest && [403,429,503].includes(response.status)){
+    freshUrl=url.replace('/main/tortoise-crew/','/refs/heads/main/tortoise-crew/');
+    response=await fetch(freshUrl,{cache:'no-store',signal:AbortSignal.timeout(25000)});
+  }
   if (!response.ok || response.url !== freshUrl) throw new Error('Official GitHub resource unavailable.');
   const chunks = [];
   let size = 0;

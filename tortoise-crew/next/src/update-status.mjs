@@ -7,10 +7,15 @@ const VERSION = /^\d+\.\d+\.\d+$/;
 export async function launcherUpdateStatus(current, { request = fetch } = {}) {
   // The raw CDN can serve an old manifest even with a unique query. The
   // repository contents API returns the current file from the default branch.
-  const url = METADATA + '?ref=main&nonce=' + crypto.randomBytes(8).toString('hex');
-  const response = await request(url, { cache: 'no-store',
+  const nonce=crypto.randomBytes(8).toString('hex');
+  let url = METADATA + '?ref=main&nonce=' + nonce;
+  let response = await request(url, { cache: 'no-store',
     headers: { Accept: 'application/vnd.github.raw+json', 'Cache-Control': 'no-cache' },
     signal: AbortSignal.timeout(10000) });
+  if([403,429,503].includes(response.status)){
+    url=BASE.replace('/main/tortoise-crew/','/refs/heads/main/tortoise-crew/')+'update.json?nonce='+nonce;
+    response=await request(url,{cache:'no-store',signal:AbortSignal.timeout(10000)});
+  }
   if (!response.ok || response.url !== url)
     throw new Error('GitHub launcher update metadata unavailable.');
   if (Number(response.headers.get('content-length') || 0) > 8192)
