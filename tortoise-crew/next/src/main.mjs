@@ -770,8 +770,13 @@ async function main() {
   // Open an Edge/Chrome app window, never the default browser or a normal tab.
   // The existing desktop shortcut can continue to launch this Node entrypoint.
   if (!process.argv.includes('--no-browser')) {
-    const browser = await openDesktopApp(url, root);
-    log('Launched dedicated ' + browser + ' app window.');
+    try {
+      const browser = await openDesktopApp(url, root);
+      log('Launched ' + browser + '.');
+    } catch (error) {
+      await new Promise(resolve=>server.close(resolve));
+      throw error;
+    }
   }
   // Start verifying the saved account only after the UI can connect.
   // No WoW.exe process is created until the user explicitly presses Play.
