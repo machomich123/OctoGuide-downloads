@@ -69,6 +69,7 @@ $('profileButton').addEventListener('click', () => {
   if (!account()) return openSettings('account');
   $('avatarGrid').replaceChildren();
   $('avatarFeedback').textContent = '';
+  $('avatarPassword').value = '';
   for (let index = 0; index < 16; index++) {
     const button = document.createElement('button'), face = document.createElement('span');
     button.className = 'avatar-option';
@@ -80,10 +81,13 @@ $('profileButton').addEventListener('click', () => {
     button.addEventListener('click', async () => {
       for (const item of $('avatarGrid').children) item.disabled = true;
       try {
-        const result = await api('setAvatar', { index });
+        const result = await api('setAvatar', { index, password:$('avatarPassword').value });
+        $('avatarPassword').value = '';
         portraits = result.avatars;
         refreshProfile(); renderPresence();
-        $('avatarDialog').close();
+        if (result.synced === false) {
+          $('avatarFeedback').textContent = 'Saved on this PC. The server does not support portrait sync yet.';
+        } else $('avatarDialog').close();
       } catch (error) { $('avatarFeedback').textContent = error.message; }
       finally { for (const item of $('avatarGrid').children) item.disabled = false; }
     });
@@ -146,7 +150,8 @@ async function updatePresence() {
   if (presencePending) return;
   presencePending = true;
   try {
-    const { online } = await api('presence');
+    const { online, avatars: sharedAvatars } = await api('presence');
+    if (sharedAvatars) { portraits = sharedAvatars; refreshProfile(); }
     presenceCache = online;
     presenceMode = 'live';
     renderPresence();
@@ -165,7 +170,7 @@ async function startPresence() {
     renderPresence();
   } catch { /* Live query still runs if the local cache is unavailable. */ }
   void updatePresence();
-  setInterval(updatePresence, 30000);
+  setInterval(updatePresence, 10000);
 }
 function account() { return $('account').value; }
 let savedAccountSet = new Set();
@@ -816,6 +821,22 @@ initial().catch(error => message(error.message, true));
 // Forever client jobs run independently of the launcher window.
 let latestForever = null;
 let foreverBusy = false;
+let foreverDiagnosticReport = '';
+$('foreverErrorButton').addEventListener('click',()=>{
+  openSettings('copyForeverError');
+});
+$('copyForeverError').addEventListener('click',async()=>{
+  try {
+    await navigator.clipboard.writeText(foreverDiagnosticReport);
+    message('Forever error details copied.');
+  } catch {
+    $('foreverErrorReport').parentElement.open = true;
+    const range = document.createRange();
+    range.selectNodeContents($('foreverErrorReport'));
+    const selection = window.getSelection(); selection.removeAllRanges(); selection.addRange(range);
+    message('Select Ctrl+C to copy the highlighted error details.');
+  }
+});
 function etaLabel(seconds) {
   if (!Number.isFinite(seconds) || seconds < 0) return '—';
   const minutes = Math.ceil(seconds / 60);
@@ -827,9 +848,18 @@ async function refreshForever() {
     latestForever = s;
     $('foreverDirectory').textContent = s.directory + ' | pinned ' + s.build;
     const installed = s.executablePresent && s.installedBuild === s.build;
+    const diagnostic = !s.running ? s.diagnostic : null;
+    $('foreverErrorButton').hidden = !diagnostic;
+    $('foreverErrorPanel').hidden = !diagnostic;
+    foreverDiagnosticReport = diagnostic?.report || '';
+    if (diagnostic) {
+      $('foreverErrorSummary').textContent = diagnostic.summary;
+      $('foreverErrorHint').textContent = diagnostic.hint;
+      $('foreverErrorReport').textContent = diagnostic.report;
+    }
     $('foreverStatus').textContent = s.running ? 'Working: ' + (s.job.action || 'install') :
-      (s.playStatus || (s.job.status === 'failed' ? 'Last client job failed · see Settings to retry' :
-        installed ? 'Ready to play' : 'Client not installed'));
+      (diagnostic ? 'Download failed: ' + diagnostic.summary : s.playStatus ||
+        (installed ? 'Ready to play' : 'Client not installed'));
     $('foreverInstall').disabled = s.running || s.playing || !s.engineAvailable;
     $('foreverVerify').disabled = s.running || s.playing || !s.engineAvailable || !s.executablePresent;
     $('foreverPlay').disabled = foreverBusy || s.running || s.playing || (installed ? !s.realmReady : !s.engineAvailable);

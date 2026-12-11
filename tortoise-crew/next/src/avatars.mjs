@@ -18,3 +18,11 @@ export function setAvatar(root, account, index) {
   writeJsonAtomic(filename(root), values);
   return values;
 }
+
+export function cacheSharedAvatars(root, remote) {
+  if (!remote || !ACCOUNTS.every(account => valid(remote[account])))
+    throw new Error('Invalid shared avatar data.');
+  const values = Object.fromEntries(ACCOUNTS.map(account => [account, remote[account]]));
+  try { writeJsonAtomic(filename(root), values); } catch {}
+  return values;
+}

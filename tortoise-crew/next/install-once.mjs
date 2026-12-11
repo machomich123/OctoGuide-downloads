@@ -11,6 +11,11 @@ import { pathToFileURL, fileURLToPath } from 'node:url';
 const BASE = 'https://raw.githubusercontent.com/machomich123/OctoGuide-downloads/main/tortoise-crew/next/';
 const DEFAULT_ROOT = path.join(process.env.LOCALAPPDATA || path.join(os.homedir(),
   'AppData', 'Local'), 'TortoiseCrewNext');
+let setupPhase = 'Initialization';
+function phase(name) {
+  setupPhase = name;
+  console.log('Setup: ' + name);
+}
 
 async function getBytes(url, max) {
   const nonceTargets = ['update.json', 'bootstrap.mjs', 'src/safe-zip.mjs'];
@@ -96,14 +101,17 @@ export async function installOnce({
   if (hadApp && !fs.existsSync(path.join(oldApp, 'src', 'main.mjs')))
     throw new Error('The existing launcher folder is incomplete. Nothing changed.');
   fs.mkdirSync(root, { recursive: true });
+  phase('Downloading release metadata');
   const manifest = JSON.parse((await download(BASE + 'update.json?nonce=' +
     crypto.randomBytes(8).toString('hex'), 8192)).toString('utf8'));
   assertManifest(manifest);
+  phase('Downloading launcher ' + manifest.version);
   const [zip, bootstrap, extractor] = await Promise.all([
     download(manifest.bundleUrl, 12 * 1024 * 1024),
     download(BASE + 'bootstrap.mjs?nonce=' + crypto.randomBytes(8).toString('hex'), 150 * 1024),
     download(BASE + 'src/safe-zip.mjs?nonce=' + crypto.randomBytes(8).toString('hex'), 100 * 1024),
   ]);
+  phase('Verifying release checksums');
   requireDigest(zip, manifest.sha256);
   requireDigest(bootstrap, manifest.bootstrapSha256);
   requireDigest(extractor, manifest.extractorSha256);
@@ -112,12 +120,14 @@ export async function installOnce({
   fs.mkdirSync(stage);
   fs.writeFileSync(loader, extractor, { mode: 0o600 });
   let previous = null, priorBootstrap = null, installedApp = false, changedBootstrap = false;
+  let startedChild = null, browserReady = false, startupWarning = '';
   const shortcutBackups = [];
   const iconMarker = path.join(root, 'launcher-icon.json');
   const priorIconMarker = fs.existsSync(iconMarker) ? fs.readFileSync(iconMarker) : null;
   const bootstrapPath = path.join(root, 'bootstrap.mjs');
   const links = shortcuts || locateShortcuts(root);
   try {
+    phase('Extracting and testing launcher');
     const { unpackZip } = await import(pathToFileURL(loader).href);
     unpackZip(zip, stage, { maxFiles: 90, maxBytes: 7 * 1024 * 1024,
       extensions: new Set(['.mjs', '.js', '.json', '.html', '.css']) });
@@ -133,6 +143,7 @@ export async function installOnce({
     fs.rmSync(env.CREW_NEXT_DATA_DIR, { recursive: true, force: true });
     const ico = path.join(oldApp, 'crew.ico');
     if (fs.existsSync(ico)) fs.copyFileSync(ico, path.join(stage, 'crew.ico'));
+    phase('Closing old launcher and preparing backup');
     if (start) await closeOldNode(root);
     const backups = path.join(root, 'backups');
     fs.mkdirSync(backups, { recursive: true });
@@ -165,12 +176,14 @@ export async function installOnce({
       if (fs.existsSync(target)) { fs.copyFileSync(target, backup);shortcutBackups.push({ target, backup }); }
       else shortcutBackups.push({ target, backup: null });
     }
+    phase('Installing desktop and Start Menu shortcuts');
     const result = installHiddenShortcuts({
       root, app: oldApp, node: process.execPath, shortcuts: links, icon,
     });
     if (iconHash) fs.writeFileSync(iconMarker,
       JSON.stringify({ sha256: iconHash, installedUtc: new Date().toISOString() }), { mode: 0o600 });
     if (start) {
+      phase('Finding existing Turtle WoW client');
       const legacy = path.join(path.dirname(root), 'TortoiseCrewLauncher');
       try {
         const { discoverAndSaveClient } = await import(
@@ -181,23 +194,66 @@ export async function installOnce({
       catch { console.log('Client detection unavailable; select WoW.exe in Settings.'); }
       const proof = path.join(root, 'startup-proof.json');
       if (fs.existsSync(proof)) fs.unlinkSync(proof);
-      const child = spawn(result.shellHost, ['//B', '//Nologo', result.script],
-        { detached: true, stdio: 'ignore', windowsHide: true });
-      child.unref();
-      let ready = false;
-      for (let i = 0; i < 125; i++) {
-        if (fs.existsSync(proof)) {
-          const p = JSON.parse(fs.readFileSync(proof, 'utf8'));
-          if (p.browserLoadedUtc && Date.now() - Date.parse(p.browserLoadedUtc) < 30000) {
-            ready = true; break;
+      // The old setup launched through WScript, then assumed that a browser
+      // acknowledgement was proof of installation. Start the verified backend
+      // directly so WScript, CDN delays and first-run browser UI cannot hide it.
+      const startupLog = path.join(root, 'setup-startup.log');
+      phase('Starting and checking local launcher backend');
+      const fd = fs.openSync(startupLog, 'w');
+      try {
+        startedChild = spawn(process.execPath, [path.join(oldApp, 'src', 'main.mjs'), '--no-browser'],
+          { cwd: root, detached: true, stdio: ['ignore', fd, fd], windowsHide: true,
+            env: {...process.env, CREW_NEXT_DATA_DIR:root, CREW_LEGACY_DATA_DIR:legacy} });
+        await new Promise((resolve, reject) => {
+          startedChild.once('spawn', resolve);
+          startedChild.once('error', reject);
+        });
+        startedChild.unref();
+      } finally { fs.closeSync(fd); }
+      const sessionFile = path.join(root, 'session.json');
+      let session;
+      for (let i = 0; i < 100; i++) {
+        try {
+          const candidate = JSON.parse(fs.readFileSync(sessionFile, 'utf8'));
+          if (candidate.pid === startedChild.pid && /^http:\/\/127\.0\.0\.1:\d+\/\?key=[a-f0-9]{64}$/.test(candidate.url)) {
+            const response = await fetch(candidate.url, {signal:AbortSignal.timeout(1500)});
+            if (response.ok && (await response.text()).includes('Tortoise Crew')) {session=candidate;break;}
           }
-        }
+        } catch { /* The backend may still be starting. */ }
+        if (startedChild.exitCode !== null) break;
         await new Promise(resolve => setTimeout(resolve, 200));
       }
-      if (!ready) throw new Error('Updated app did not open. Restore the previous version.');
+      if (!session) {
+        const detail = fs.readFileSync(startupLog,'utf8').trim().slice(-800);
+        throw new Error('Launcher backend failed to start. ' + (detail || 'See setup-startup.log in TortoiseCrewNext.'));
+      }
+      // Opening the desktop window is separate from installing the backend.
+      const { openDesktopApp } = await import(pathToFileURL(path.join(oldApp,'src','desktop-window.mjs')).href);
+      phase('Opening desktop browser window');
+      try {
+        await openDesktopApp(session.url, root);
+        for (let i = 0; i < 150; i++) {
+          try {
+            const p = JSON.parse(fs.readFileSync(proof,'utf8'));
+            if (p.pid === startedChild.pid && p.browserLoadedUtc) {browserReady=true;break;}
+          } catch { /* Wait for the browser to load. */ }
+          await new Promise(resolve => setTimeout(resolve, 200));
+        }
+      } catch (error) { startupWarning = error.message; }
+      if (!browserReady) {
+        startupWarning = 'Launcher installed and backend verified, but the browser window did not acknowledge startup. ' +
+          (startupWarning || 'Open the new desktop shortcut again. If necessary use the recovery shortcut.');
+        const { nativeShortcut } = await import(pathToFileURL(path.join(oldApp,'src','migrate.mjs')).href);
+        try {nativeShortcut(path.join(path.dirname(links.desktop),'Tortoise Crew Recovery.lnk'),
+          process.execPath, bootstrapPath, root, icon);} catch {}
+      }
     }
-    return { installed: manifest.version, shortcuts: links, backup: previous };
+    return { installed: manifest.version, shortcuts: links, backup: previous, browserReady, startupWarning };
   } catch (error) {
+    if (startedChild && startedChild.exitCode === null) {
+      try { startedChild.kill(); } catch {}
+      await new Promise(resolve => setTimeout(resolve, 500));
+    }
     if (installedApp || previous) {
       if (installedApp && fs.existsSync(oldApp)) {
         const failed = path.join(root, 'backups', 'failed-first-install-' + Date.now());
@@ -223,6 +279,7 @@ export async function installOnce({
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   installOnce().then(result => console.log('Tortoise Crew updated:', result.installed,
-    'Desktop app ready.')).catch(error => { console.error('Crew install:', error.message);
+    result.startupWarning || 'Desktop app ready.')).catch(error => { console.error('Crew install failed at: ' + setupPhase +
+      '\n' + (error.stack || error.message) + (error.cause ? '\nCause: ' + error.cause : ''));
     process.exitCode = 1; });
 }

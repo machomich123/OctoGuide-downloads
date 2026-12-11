@@ -250,6 +250,10 @@ body { padding:0; }
 .download-progress progress:indeterminate::-webkit-progress-bar { background:linear-gradient(90deg,var(--bg) 25%,var(--theme-light) 50%,var(--bg) 75%); background-size:200% 100%; animation:download-pulse 1.8s linear infinite; }
 @keyframes download-pulse { to { background-position:-200% 0; } }
 .settings-card { max-width:800px; }
+.forever-error { margin:12px 0; padding:12px; border:1px solid #a96657; border-radius:9px; background:#3a2425; color:#ffe3d9; overflow-wrap:anywhere; }
+.forever-error[hidden],#foreverErrorButton[hidden] { display:none!important; }
+.forever-error .results { max-height:220px; user-select:text; }
+.forever-error button { margin-top:8px; }
 .avatar-dialog { width:min(480px,94vw); max-height:90vh; overflow:auto; background:var(--surface); border:1px solid var(--line); border-radius:14px; color:var(--text); padding:20px; }
 .avatar-dialog::backdrop { background:#0009; }
 .avatar-grid { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:10px; }

@@ -43,7 +43,7 @@
       </section>
       <section id="forever" class="panel">
         <div class="hero"><span class="eyebrow">YOUR SECOND WORLD</span><h1>WORLD OF WARCRAFT: FOREVER</h1><p id="foreverStatus" aria-live="polite">Checking installation...</p><p>Build 71309 · Separate game installation</p></div>
-        <div class="game-dock"><div id="foreverProgress" class="download-progress" hidden><div class="download-meta"><span id="foreverDockStatus">Preparing…</span><span id="foreverMetrics">—% · — MB/s · ETA —</span></div><progress id="foreverIndicator" max="100" aria-label="Forever client job progress"></progress></div><button id="foreverPlay" class="primary play-button" disabled>PLAY</button></div>
+        <div class="game-dock"><div id="foreverProgress" class="download-progress" hidden><div class="download-meta"><span id="foreverDockStatus">Preparing…</span><span id="foreverMetrics">—% · — MB/s · ETA —</span></div><progress id="foreverIndicator" max="100" aria-label="Forever client job progress"></progress></div><button id="foreverErrorButton" class="small" hidden>Error details</button><button id="foreverPlay" class="primary play-button" disabled>PLAY</button></div>
       </section>
       <section id="addons" class="panel">
         <div class="addon-head">
@@ -131,6 +131,12 @@
         <div class="surface settings-card" id="foreverPanel">
           <h2>Forever WoW · Client &amp; account</h2>
           <p class="footnote" id="foreverDirectory">Loading client path...</p>
+          <div id="foreverErrorPanel" class="forever-error" hidden>
+            <strong id="foreverErrorSummary"></strong>
+            <p id="foreverErrorHint"></p>
+            <details><summary>Technical details</summary><pre id="foreverErrorReport" class="results"></pre></details>
+            <button id="copyForeverError" class="small">Copy error details</button>
+          </div>
           <div class="actions">
             <button id="foreverInstall" class="primary">Download / resume / repair</button>
             <button id="foreverVerify">Verify files</button>
@@ -161,7 +167,8 @@
       </section>
       <dialog id="avatarDialog" class="avatar-dialog" aria-labelledby="avatarTitle">
         <div class="detail-head"><h2 id="avatarTitle">Choose your avatar</h2><button id="closeAvatar" class="small">Close</button></div>
-        <p class="footnote">Choose one of 16 portraits for your selected account on this PC.</p>
+        <p class="footnote">Choose one of 16 portraits for your account. Your choice syncs across Crew launchers.</p>
+        <label>CREW PASSWORD (IF NOT SAVED)<input type="password" id="avatarPassword" maxlength="16" autocomplete="current-password"></label>
         <div id="avatarGrid" class="avatar-grid"></div>
         <p id="avatarFeedback" role="status" class="footnote"></p>
       </dialog>

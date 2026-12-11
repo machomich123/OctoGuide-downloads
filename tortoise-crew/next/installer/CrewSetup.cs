@@ -11,7 +11,7 @@ using System.Windows.Forms;
 
 [assembly: AssemblyTitle("Tortoise Crew Setup")]
 [assembly: AssemblyProduct("Tortoise Crew Launcher")]
-[assembly: AssemblyVersion("1.0.0.0")]
+[assembly: AssemblyVersion("1.0.1.0")]
 
 namespace TortoiseCrew
 {
@@ -58,12 +58,34 @@ namespace TortoiseCrew
                 }
                 catch (Exception error)
                 {
-                    MessageBox.Show(form, error.Message, "Installation could not finish", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    string log = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                        "TortoiseCrewNext", "setup-diagnostics.log");
+                    try { Directory.CreateDirectory(Path.GetDirectoryName(log)); File.AppendAllText(log,
+                        DateTime.UtcNow.ToString("o") + "\r\n" + error.ToString() + "\r\n"); } catch { }
+                    ShowFailure(form, error.Message + "\r\n\r\nDiagnostic log: " + log);
                 }
                 finally { form.Close(); }
             };
             Application.Run(form);
             return result;
+        }
+
+        private static void ShowFailure(Form owner, string details)
+        {
+            using (var dialog = new Form { Text = "Tortoise Crew Setup - installation error",
+                Width = 690, Height = 420, StartPosition = FormStartPosition.CenterParent })
+            {
+                var box = new TextBox { Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Both,
+                    Dock = DockStyle.Fill, WordWrap = true, Text = details };
+                var buttons = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 45 };
+                var copy = new Button { Text = "Copy error details", AutoSize = true };
+                var close = new Button { Text = "Close", AutoSize = true };
+                copy.Click += (s,e) => { try { Clipboard.SetText(details); copy.Text = "Copied"; } catch { box.SelectAll(); box.Focus(); } };
+                close.Click += (s,e) => dialog.Close();
+                buttons.Controls.Add(copy); buttons.Controls.Add(close);
+                dialog.Controls.Add(box); dialog.Controls.Add(buttons);
+                dialog.ShowDialog(owner);
+            }
         }
 
         private static string Install()
@@ -85,9 +107,11 @@ namespace TortoiseCrew
                     if (process == null) throw new IOException("Could not start the installer.");
                     var stdout = process.StandardOutput.ReadToEndAsync();
                     var stderr = process.StandardError.ReadToEndAsync();
-                    if (!process.WaitForExit(180000)) throw new IOException("Installation did not finish. Check the launcher before retrying.");
+                    if (!process.WaitForExit(180000)) throw new IOException("Installation did not finish within the setup timeout. Check setup-startup.log before retrying.");
                     string output = stdout.GetAwaiter().GetResult();
-                    if (process.ExitCode != 0) throw new IOException(stderr.GetAwaiter().GetResult());
+                    string errors = stderr.GetAwaiter().GetResult();
+                    File.WriteAllText(Path.Combine(root, "setup-diagnostics.log"), output + "\r\n" + errors);
+                    if (process.ExitCode != 0) throw new IOException("Setup exit code: " + process.ExitCode + "\r\n" + output + "\r\n" + errors);
                     return output + "\nUse the Tortoise Crew Launcher desktop shortcut from now on. Your existing game files are unchanged.";
                 }
             }

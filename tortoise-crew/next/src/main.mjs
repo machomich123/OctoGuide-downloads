@@ -1,7 +1,7 @@
 import http from 'node:http';
 import { foreverStatus, beginForeverJob, playForever } from './forever-client.mjs';
 import { crewArt } from './crew-art.mjs';
-import { avatars, setAvatar } from './avatars.mjs';
+import { avatars, cacheSharedAvatars, setAvatar } from './avatars.mjs';
 import { readPresenceCache, cachePresence } from './presence-cache.mjs';
 import { launcherUpdateStatus } from './update-status.mjs';
 import fs from 'node:fs';
@@ -467,8 +467,20 @@ async function operate(action, args) {
       addSetting('username', String(args.username || '').toUpperCase());
       prepareSavedAccount(true);
       return { settings: state.settings };
-    case 'setAvatar':
-      return { avatars: setAvatar(root, state.settings.username, args.index) };
+    case 'setAvatar': {
+      const username = state.settings.username;
+      if (!ACCOUNTS.includes(username) || !Number.isInteger(args.index) || args.index < 0 || args.index > 15)
+        throw new Error('Invalid avatar selection.');
+      const password = String(args.password || '') || readCredential(root, username);
+      if (!password) throw new Error('Enter your current Crew password to sync your portrait.');
+      try {
+        const result = await crewRequest(state.settings.crewApiUrl, '/v1/avatars', {username,password,index:args.index});
+        return {avatars:cacheSharedAvatars(root,result.avatars),synced:true};
+      } catch (error) {
+        if (error.message !== 'NOT_FOUND') throw error;
+        return {avatars:setAvatar(root,username,args.index),synced:false};
+      }
+    }
     case 'setPreferences': {
       const account = String(args.account || '').toUpperCase();
       const preferences = setAccountPreferences(root, account, args.values,
@@ -523,8 +535,12 @@ async function operate(action, args) {
       return await crewRequest(state.settings.crewApiUrl, '/v1/health');
     case 'presenceSnapshot':
       return { cached: readPresenceCache(root), avatars: avatars(root) };
-    case 'presence':
-      return cachePresence(root, await crewPresence(state.settings.crewApiUrl));
+    case 'presence': {
+      const result = await crewRequest(state.settings.crewApiUrl, '/v1/presence');
+      const presence = cachePresence(root,result.online);
+      if (result.avatars) presence.avatars = cacheSharedAvatars(root,result.avatars);
+      return presence;
+    }
     case 'play': {
       if (state.gameStartPending) throw new Error('Game launch is already in progress.');
       state.gameStartPending = true;

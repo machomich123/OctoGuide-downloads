@@ -7,6 +7,7 @@ import https from 'node:https';
 import { publicCA, writePublicCA, ensureWindowsTrust } from './forever-trust.mjs';
 import { ensureEngine } from './forever-engine.mjs';
 import { parseForeverProgress } from './forever-progress.mjs';
+import { foreverDiagnostic, safeDiagnostic } from './forever-diagnostics.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 export const BUILD = '1.60.1.71309';
@@ -153,12 +154,14 @@ export function foreverStatus(root) {
     const s = JSON.parse(fs.readFileSync(path.join(CLIENT,'.everlake','install.json'),'utf8'));
     installedBuild = s.pin?.version ?? s.Pin?.version ?? null;
   } catch {}
+  const log = tail(p.log);
   return {build: BUILD, directory: CLIENT, engineAvailable: true, installedBuild,
     executablePresent: fs.existsSync(path.join(CLIENT,'_forever_','Wow.exe')),
     running, job, progress: running ? progress(p.log) : null,
-    log: tail(p.log), realmReady: true, playing: !!playing, playStatus};
+    log: safeDiagnostic(log), diagnostic: foreverDiagnostic(job, log, {build:BUILD,directory:CLIENT}),
+    realmReady: true, playing: !!playing, playStatus};
 }
-export function beginForeverJob(root, action) {
+export async function beginForeverJob(root, action) {
   if (!ACTIONS.has(action)) throw new Error('Unknown Forever client operation.');
   if (playing) throw new Error('Close Forever before downloading or repairing.');
   if (foreverStatus(root).running) return foreverStatus(root);
@@ -167,6 +170,13 @@ export function beginForeverJob(root, action) {
   // The worker owns the lock; Everlake also locks the client directory.
   const child = spawn(process.execPath,[fileURLToPath(import.meta.url),'worker',root,action],
     {detached:true,windowsHide:true,stdio:'ignore'});
+  await new Promise((resolve,reject)=>{
+    child.once('spawn',resolve);
+    child.once('error',error=>{
+      try {write(p.state,{action,status:'failed',error:'Could not start download worker: '+error.message,finished:new Date().toISOString()});} catch {}
+      reject(error);
+    });
+  });
   child.unref();
   return {started:true,pid:child.pid,build:BUILD,directory:CLIENT};
 }
