@@ -5,6 +5,8 @@ import { safeName } from './addons.mjs';
 import { unpackZip } from './safe-zip.mjs';
 import { readJson, writeJsonAtomic } from './config.mjs';
 import { FOREVER_CATALOG, FOREVER_PACKS, FOREVER_MODS } from './forever-catalog.mjs';
+import { hubItem } from './forever-hub.mjs';
+import { openItem } from './forever-open-catalog.mjs';
 
 const FILE_TYPES = new Set(['.toc','.lua','.xml','.tga','.blp','.dds','.png','.jpg','.jpeg','.gif','.bmp','.ttf','.otf','.wav','.ogg','.mp3','.txt','.md','.ini','.json','.csv','.dat','.bin','.webp']);
 const MAX_ZIP = 220*1024*1024;
@@ -69,13 +71,15 @@ export function foreverLibrary(game){
   return {installed:items,packages:state.packages,canRollback:state.history.length>0,
     missing:items.flatMap(x=>x.required.filter(dep=>!names.has(dep.toLowerCase())&&!/^Blizzard_/i.test(dep)).map(dep=>({addon:x.name,dependency:dep})))};
 }
-function extractFolders(base){
+function extractFolders(base,expected=[]){
   const out=[],seen=new Set();
+  const required=new Set(expected.map(n=>n.toLowerCase()));
   function visit(dir,depth=0){
     if(depth>5)return;
     const children=fs.readdirSync(dir,{withFileTypes:true});
     if(children.some(x=>x.isFile()&&/\.toc$/i.test(x.name))){
       const name=path.basename(dir),meta=inspect(dir,name);
+      if(required.size&&!required.has(name.toLowerCase()))return;
       if(!safeName(name)||PROTECTED.test(name)||!meta.compatible)throw Error('Incompatible or protected addon: '+name+' (requires interface 16001).');
       if(seen.has(name.toLowerCase()))throw Error('Duplicate addon folder: '+name);
       seen.add(name.toLowerCase());out.push({name,dir,meta,hash:hashTree(dir)});return;
@@ -84,6 +88,7 @@ function extractFolders(base){
   }
   visit(base);
   if(!out.length)throw Error('No compatible Forever addon folders found in ZIP.');
+  if([...required].some(n=>!seen.has(n)))throw Error('Release is missing one or more expected Forever addon folders.');
   return out;
 }
 function findName(dir,name){
@@ -129,14 +134,14 @@ function transact(d,id,prepared,record,guard){
   }
   return foreverLibrary(d.game);
 }
-export function installForeverZip(game,bytes,{id,version='',source='Local ZIP',published='',guard}={}){
+export function installForeverZip(game,bytes,{id,version='',source='Local ZIP',published='',expected=[],guard}={}){
   idle(guard);
   if(bytes.length>MAX_ZIP)throw Error('ZIP is too large.');
   const d=gameDirs(game);fs.mkdirSync(d.store,{recursive:true});
   const stage=fs.mkdtempSync(path.join(d.store,'stage-'));
   try{
     unpackZip(bytes,stage,{extensions:FILE_TYPES,maxFiles:40000,maxBytes:MAX_EXPANDED});
-    const prepared=extractFolders(stage);
+    const prepared=extractFolders(stage,expected);
     const key=id||'local:'+prepared.map(x=>x.name.toLowerCase()).sort().join('+');
     return transact(d,key,prepared,{version:version||prepared[0].meta.version,source,published},guard);
   }finally{fs.rmSync(stage,{recursive:true,force:true});}
@@ -219,7 +224,51 @@ export async function foreverRelease(item,{request=fetch,force=false}={}){
   }
   throw Error('No supported stable release found for '+item.name+'.');
 }
+// The open catalog gives evidence of the Forever TOC, not permission to use
+// arbitrary source regexes. Select only a clear stable author ZIP and validate
+// each expected addon folder before any mutation. Ambiguous releases fail closed.
+export function selectIndexAsset(releases,item){
+  const stable=releases.filter(r=>!r.draft&&!r.prerelease&&Number.isFinite(Date.parse(r.published_at)))
+    .sort((a,b)=>Date.parse(b.published_at)-Date.parse(a.published_at));
+  const minimum=Date.parse(item.updated||'');
+  for(const release of stable){
+    if(Number.isFinite(minimum)&&Date.parse(release.published_at)<minimum-86400000)break;
+    const zips=(release.assets||[]).filter(a=>/\.zip$/i.test(a.name)&&a.size>0&&a.size<=MAX_ZIP&&!/source[-_ ]?code|debug|symbols|standalone|installer/i.test(a.name));
+    const forever=zips.filter(a=>/forever|camelot|16001/i.test(a.name));
+    const generic=zips.filter(a=>!/retail|classic|mists|wrath|tbc|cata|anniversary|midnight|macos|linux|windows/i.test(a.name));
+    const asset=forever.length===1?forever[0]:forever.length===0&&generic.length===1?generic[0]:null;
+    if(!asset)continue;
+    let url;
+    try{url=new URL(asset.browser_download_url);}catch{continue;}
+    if(url.protocol!=='https:'||url.hostname!=='github.com'||url.username||url.password||url.port||url.search||url.hash||
+      !url.pathname.toLowerCase().startsWith('/'+item.repo.toLowerCase()+'/releases/download/'))continue;
+    return {version:release.tag_name,url:url.href,size:asset.size,published:release.published_at,
+      sha256:/^sha256:[a-f0-9]{64}$/i.test(asset.digest||'')?asset.digest.slice(7).toLowerCase():null};
+  }
+  throw Error('No unambiguous compatible author ZIP was found. Use Original source and import the Forever release manually.');
+}
+async function indexRelease(item,request=fetch){
+  if(!item||item.mode!=='index')throw Error('Open the author’s source and import the Forever ZIP.');
+  const releases=JSON.parse((await get('https://api.github.com/repos/'+item.repo+'/releases?per_page=30',4*1024*1024,request)).toString('utf8'));
+  if(!Array.isArray(releases))throw Error('Invalid GitHub release data.');
+  return selectIndexAsset(releases,item);
+}
 export async function installForeverCatalog(game,id,guard,{request=fetch}={}){
+  if(id.startsWith('hub:')){
+    const item=await hubItem(id,{request});
+    if(item.mode!=='hub')throw Error('This addon requires installation from its author.');
+    return importForeverRelease(game,item.releaseUrl,guard,{request,id});
+  }
+  if(id.startsWith('index:')){
+    idle(guard);
+    const item=openItem(id),release=await indexRelease(item,request);
+    const previous=load(gameDirs(game)).packages[id];
+    if(previous?.published&&Date.parse(previous.published)>Date.parse(release.published))
+      throw Error('Older release detected; refusing to downgrade automatically.');
+    const bytes=await get(release.url,MAX_ZIP,request);
+    if(bytes.length!==release.size||release.sha256&&digest(bytes)!==release.sha256)throw Error('Release integrity check failed.');
+    return installForeverZip(game,bytes,{id,version:release.version,source:item.repo,published:release.published,expected:item.folders,guard});
+  }
   const item=catalogById(id);if(!item||item.mode!=='direct')throw Error('Download this addon from its author and import its Forever ZIP.');
   idle(guard);const release=await foreverRelease(item,{request});
   const bytes=await get(release.url,MAX_ZIP,request);
@@ -228,7 +277,7 @@ export async function installForeverCatalog(game,id,guard,{request=fetch}={}){
   if(previous?.published&&release.published&&Date.parse(previous.published)>Date.parse(release.published))throw Error('Older release detected; refusing to downgrade automatically.');
   return installForeverZip(game,bytes,{id,version:release.version,source:item.repo,published:release.published,guard});
 }
-export async function importForeverRelease(game,raw,guard,{request=fetch}={}){
+export async function importForeverRelease(game,raw,guard,{request=fetch,id}={}){
   idle(guard);
   let url;
   try{url=new URL(raw);}catch{throw Error('Paste a GitHub release ZIP URL.');}
@@ -244,15 +293,18 @@ export async function importForeverRelease(game,raw,guard,{request=fetch}={}){
   const bytes=await get(url.href,MAX_ZIP,request);
   if(bytes.length!==asset.size||(/^sha256:[a-f0-9]{64}$/i.test(asset.digest||'')&&digest(bytes)!==asset.digest.slice(7).toLowerCase()))
     throw Error('Release integrity check failed.');
-  return installForeverZip(game,bytes,{version:release.tag_name,source:repo,published:release.published_at||'',guard});
+  const previous=id?load(gameDirs(game)).packages[id]:null;
+  if(previous?.published&&release.published_at&&Date.parse(previous.published)>Date.parse(release.published_at))
+    throw Error('Older release detected; refusing to downgrade automatically.');
+  return installForeverZip(game,bytes,{id,version:release.tag_name,source:repo,published:release.published_at||'',guard});
 }
 export async function foreverUpdates(game,{force=false}={}){
   const d=gameDirs(game),state=load(d);
-  const entries=Object.entries(state.packages).filter(([id])=>catalogById(id)?.mode==='direct');
-  if(force)for(const [id] of entries)releaseCache.delete(catalogById(id).repo);
+  const entries=Object.entries(state.packages).filter(([id])=>id.startsWith('hub:')||id.startsWith('index:')||catalogById(id)?.mode==='direct');
+  if(force)for(const [id] of entries){const item=catalogById(id);if(item)releaseCache.delete(item.repo);}
   const results=[];
   for(const [id,p] of entries){
-    try{const r=await foreverRelease(catalogById(id));const older=p.published&&r.published&&Date.parse(p.published)>Date.parse(r.published);results.push({id,installed:p.version,latest:r.version,available:!older&&p.version!==r.version,error:older?'Provider returned an older release.':undefined});}
+    try{const h=id.startsWith('hub:')?await hubItem(id):null,idx=id.startsWith('index:')?openItem(id):null;const r=h?{version:h.version,published:h.updated}:id.startsWith('index:')?await indexRelease(idx):await foreverRelease(catalogById(id));const older=p.published&&r.published&&Date.parse(p.published)>Date.parse(r.published);results.push({id,name:h?.name||idx?.name,installed:p.version,latest:r.version,available:!older&&p.version!==r.version,error:older?'Provider returned an older release.':undefined});}
     catch(error){results.push({id,error:error.message,available:false});}
   }
   return results;

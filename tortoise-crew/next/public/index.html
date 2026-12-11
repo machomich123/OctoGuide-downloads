@@ -120,11 +120,14 @@
         <div id="foreverLibraryToolbar" class="forever-library-toolbar">
           <input id="foreverAddonSearch" type="search" placeholder="Search Forever addons…" aria-label="Search Forever addons">
           <select id="foreverAddonCategory" aria-label="Filter category"><option value="">All categories</option></select>
-          <select id="foreverAddonSource" aria-label="Filter source"><option value="">All sources</option><option>GitHub</option><option>CurseForge</option></select>
+          <select id="foreverAddonSource" aria-label="Filter source"><option value="">All sources</option><option>GitHub</option><option>WowUp Hub</option><option>Open catalog</option><option>CurseForge</option></select>
+          <select id="foreverAddonSort" aria-label="Sort addons"><option value="recommended">Recommended</option><option value="popular">Most downloaded</option><option value="recent">Recently updated</option><option value="name">Name A–Z</option></select>
         </div>
         <div id="foreverLibraryNotice" class="footnote" role="status" aria-live="polite">Choose a tab.</div>
         <div id="foreverLibraryError" class="forever-error" hidden><pre id="foreverLibraryErrorText" class="results"></pre><button id="foreverCopyLibraryError" class="small">Copy error details</button></div>
         <div id="foreverLibraryList" class="forever-library-list" aria-live="polite"></div>
+        <div id="foreverPagination" class="forever-pagination" hidden><span id="foreverPageCount" class="footnote"></span><div class="actions"><button id="foreverPrev" class="small">Previous</button><button id="foreverNext" class="small">Next</button></div></div>
+        <p id="foreverCatalogCredit" class="footnote">Catalog data: <a href="https://github.com/dylanfrankcom/forever-addon-catalog" target="_blank" rel="noopener noreferrer">Forever Add-on Catalog (dylanfrankcom)</a>, adapted for interface 16001 under <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener noreferrer">CC BY-SA 4.0</a>; author releases via WowUp Hub and GitHub. Icons and screenshots belong to their respective authors.</p>
         <div class="surface" id="foreverImportPanel" hidden>
           <h2>Import an addon ZIP</h2>
           <p class="intro">Download the Forever 1.60.1 release from its original author. Paste the ZIP's full path below. The launcher checks interface 16001 and never installs executable or DLL files.</p>
@@ -135,7 +138,19 @@
           <label>GITHUB RELEASE ZIP<input id="foreverReleaseUrl" placeholder="https://github.com/author/addon/releases/download/v1.0/addon.zip"></label>
           <button id="foreverImportRelease" class="primary">Download and install</button>
         </div>
-        <dialog id="foreverDetails" class="addon-details"><div class="detail-head"><h2 id="foreverDetailsTitle"></h2><button id="foreverDetailsClose" class="small">Close</button></div><p id="foreverDetailsDescription"></p><p id="foreverDetailsMetadata" class="footnote"></p><div class="actions"><a id="foreverDetailsSource" target="_blank" rel="noopener noreferrer">Original source</a><button id="foreverDetailsInstall" class="primary">Install</button></div><h3>Author screenshots</h3><div id="foreverDetailsGallery" class="detail-gallery"></div><h3>Documentation</h3><pre id="foreverDetailsReadme" class="results"></pre></dialog>
+        <dialog id="foreverDetails" class="addon-details forever-detail">
+          <header class="forever-detail-header"><div id="foreverDetailIcon" class="forever-detail-icon"></div><div class="forever-detail-title"><span class="eyebrow">FOREVER ADDON LIBRARY</span><h2 id="foreverDetailsTitle"></h2><p id="foreverDetailsMetadata"></p></div><button id="foreverDetailsClose" class="forever-detail-close" aria-label="Close details">×</button></header>
+          <div class="forever-detail-body">
+            <div class="forever-detail-main">
+              <div id="foreverDetailPreview" class="forever-detail-preview"></div>
+              <div id="foreverDetailsGallery" class="forever-detail-thumbs" aria-label="Author screenshots"></div>
+              <p id="foreverPreviewCaption" class="footnote"></p>
+              <section class="forever-detail-section"><h3>Overview</h3><p id="foreverDetailsDescription"></p></section>
+              <section class="forever-detail-section"><h3>Documentation</h3><div id="foreverDetailsReadme" class="detail-readme forever-readme"></div></section>
+            </div>
+            <aside class="forever-detail-aside"><div class="forever-detail-action"><button id="foreverDetailsInstall" class="primary">Install addon</button><a id="foreverDetailsSource" target="_blank" rel="noopener noreferrer">View original source ↗</a></div><div id="foreverDetailStats" class="forever-detail-stats"></div><div class="forever-detail-info"><strong>Forever · Interface 16001</strong><p>Release compatibility is checked on installation. Private-server gameplay is not yet verified.</p></div></aside>
+          </div>
+        </dialog>
       </section>
       <section id="settings" class="panel">
         <h1>Launcher <em>settings.</em></h1>

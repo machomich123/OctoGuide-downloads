@@ -571,8 +571,7 @@ function addReadmeInline(container, source) {
     } else container.append(document.createTextNode(token));
   }
 }
-function renderReadme(markdown) {
-  const host = $('detailReadme');
+function renderReadme(markdown, host = $('detailReadme')) {
   host.replaceChildren();
   const lines = String(markdown || '').split(/\r?\n/);
   let list = null, code = null;
@@ -913,7 +912,7 @@ function refreshClientIndicator() {
 
 // Forever has its own catalog, install inventory and settings. No Turtle paths
 // or addon handlers are reused for mutations.
-const foreverView={tab:'discover',catalog:[],packs:[],profiles:[],library:null,updates:[],graphics:null,busy:false,detail:null};
+const foreverView={tab:'discover',catalog:[],curated:[],hub:[],index:[],media:{},packs:[],profiles:[],library:null,updates:[],graphics:null,busy:false,detail:null,page:0,pageSize:24,searching:false,searchId:0,searchTimer:null};
 function foreverElement(tag,cls,text){
   const e=document.createElement(tag);if(cls)e.className=cls;if(text!==undefined)e.textContent=text;return e;
 }
@@ -930,6 +929,90 @@ function foreverError(error){
   $('foreverLibraryErrorText').textContent='Forever Addon Manager\n'+text;
   $('foreverLibraryError').hidden=false;
 }
+function foreverMedia(host,url,fallback,cls=''){
+  host.replaceChildren();
+  const placeholder=foreverElement('span','forever-media-fallback',fallback);
+  host.append(placeholder);
+  if(!url)return;
+  const img=foreverElement('img',cls);
+  img.alt=fallback;img.loading='lazy';img.decoding='async';
+  img.onload=()=>{placeholder.hidden=true;img.classList.add('loaded');};
+  img.onerror=()=>{img.remove();placeholder.hidden=false;};
+  img.src=imageProxy(url);host.append(img);
+}
+function foreverCatalogMerge(){
+  const v=foreverView,used=new Set(),items=[];
+  for(const item of v.curated){
+    const hit=v.hub.find(h=>{
+      if(!item.repo||h.repo?.toLowerCase()!==item.repo.toLowerCase()||used.has(h.id))return false;
+      try{return new RegExp(item.asset,'i').test(decodeURIComponent(new URL(h.releaseUrl).pathname.split('/').at(-1)))&&new RegExp(item.tag,'i').test(h.version);}catch{return false;}
+    });
+    if(hit)used.add(hit.id);
+    const media=v.media[item.id]||{};
+    items.push({...hit,...media,...item,images:[...new Set([...(hit?.images||[]),...(media.images||[])])],image:hit?.image||media.image,icon:media.icon||hit?.icon});
+  }
+  for(const h of v.hub)if(!used.has(h.id))items.push(h);
+  const nameKey=x=>String(x||'').toLowerCase().replace(/[^a-z0-9]/g,'');
+  const known=new Map();
+  for(const x of items){const k=x.repo?.toLowerCase();if(k){if(!known.has(k))known.set(k,[]);known.get(k).push(x);}}
+  const names=new Map(items.map(x=>[nameKey(x.name),x]));
+  const indexedRepos=new Map();
+  for(const x of v.index){const key=x.repo?.toLowerCase();if(key)indexedRepos.set(key,(indexedRepos.get(key)||0)+1);}
+  for(const x of v.index){
+    const matches=known.get(x.repo?.toLowerCase())||[];
+    const match=matches.find(m=>nameKey(m.name)===nameKey(x.name))||
+      (matches.length===1&&indexedRepos.get(x.repo?.toLowerCase())===1?matches[0]:null);
+    if(match){
+      if(!match.icon&&x.icon)match.icon=x.icon;
+      if(x.icon)match.addonIcon=x.icon;
+      if(!match.downloads)match.downloads=x.downloads;
+      if(!match.updated)match.updated=x.updated;
+      match.categories=x.categories;
+      continue;
+    }
+    const duplicate=names.get(nameKey(x.name));
+    // A manual source-only card can be superseded by a catalog entry that
+    // has a verified author repository and an installation candidate.
+    if(duplicate?.mode==='manual'&&x.mode==='index'&&!v.library?.packages[duplicate.id]){
+      items.splice(items.indexOf(duplicate),1);
+    }else if(duplicate&&(!x.repo||duplicate.repo?.toLowerCase()===x.repo.toLowerCase()))continue;
+    items.push(x);
+  }
+  v.catalog=items;
+}
+function foreverCategoryOptions(){
+  const field=$('foreverAddonCategory'),prior=field.value;
+  field.replaceChildren(new Option('All categories',''),...[...new Set(foreverView.catalog.flatMap(x=>[x.category,...(x.categories||[])]))].sort().map(x=>new Option(x,x)));
+  if([...field.options].some(x=>x.value===prior))field.value=prior;
+}
+function foreverMergeHub(items){
+  const v=foreverView;v.hub=[...new Map([...v.hub,...items].map(x=>[x.id,x])).values()];
+  foreverCatalogMerge();foreverCategoryOptions();
+}
+function foreverCanInstall(item){return ['direct','hub','index'].includes(item.mode);}
+function foreverArt(item){
+  const art=foreverElement('div','forever-store-art');
+  const preview=item.images?.[0],cover=preview||item.image||item.addonIcon||item.icon;
+  if(!preview&&!item.image)art.classList.add('is-icon');
+  foreverMedia(art,cover,item.name.slice(0,2).toUpperCase());
+  art.append(foreverElement('span','forever-art-tag',preview?'Author preview':item.image?'Project artwork':item.addonIcon||item.source==='Open catalog'&&item.icon?'Addon icon':item.icon?'Author icon':'No image'));
+  return art;
+}
+function foreverStoreCard(item){
+  const v=foreverView,p=v.library?.packages[item.id],card=foreverElement('article','forever-store-card');
+  const art=foreverArt(item),preview=foreverElement('button','forever-art-button');
+  preview.setAttribute('aria-label','Preview '+item.name);preview.append(art);preview.addEventListener('click',()=>showForeverDetails(item));
+  const body=foreverElement('div','forever-store-body'),title=foreverElement('button','forever-store-title',item.name);
+  title.addEventListener('click',()=>showForeverDetails(item));
+  const meta=foreverElement('p','forever-store-meta',[item.author||item.source,item.category].filter(Boolean).join(' · '));
+  const desc=foreverElement('p','forever-store-desc',item.description);
+  const badges=foreverElement('div','forever-store-badges');
+  badges.append(foreverElement('span','forever-addon-badge',p?'Installed':item.mode==='index'?'16001 indexed':foreverCanInstall(item)?'Forever release':'Source download'));
+  if(item.downloads>0)badges.append(foreverElement('span','forever-store-downloads',Intl.NumberFormat('en',{notation:'compact'}).format(item.downloads)+' downloads'));
+  const foot=foreverElement('div','forever-store-footer');
+  foot.append(foreverButton('Details',()=>showForeverDetails(item)),foreverCanInstall(item)?foreverButton(p?'Reinstall':item.mode==='index'?'Check & install':'Install',()=>foreverAction('foreverAddonInstall',{id:item.id}),true):foreverLink(item));
+  body.append(title,meta,desc,badges,foot);card.append(preview,body);return card;
+}
 function foreverCard(name,description,meta,actions,badge){
   const row=foreverElement('article','forever-addon-card');
   const icon=foreverElement('span','forever-addon-icon',name.slice(0,2).toUpperCase());
@@ -939,29 +1022,62 @@ function foreverCard(name,description,meta,actions,badge){
   const controls=foreverElement('div','forever-card-actions');controls.append(...actions);
   row.append(icon,content,controls);return row;
 }
+function foreverDetailGallery(item,images){
+  const host=$('foreverDetailsGallery');host.replaceChildren();
+  const unique=[...new Set(images||[])].slice(0,12);
+  const stage=$('foreverDetailPreview');
+  function display(index){
+    const url=unique[index]||item.image||item.addonIcon||item.icon;
+    stage.classList.toggle('is-icon',!unique.length&&!item.image);
+    foreverMedia(stage,url,unique.length?'Preview unavailable':item.image?'Artwork unavailable':item.name.slice(0,2).toUpperCase());
+    const caption=$('foreverPreviewCaption');
+    caption.textContent=unique.length?'Author-provided preview '+(index+1)+' of '+unique.length:item.image?'Project artwork · no gameplay screenshot supplied':item.addonIcon||item.source==='Open catalog'&&item.icon?'Addon icon · no screenshot supplied':item.icon?'Author icon · no screenshot supplied':'The author has not supplied a preview.';
+    if(url){const a=foreverElement('a','forever-preview-original','Open original ↗');a.href=url;a.target='_blank';a.rel='noopener noreferrer';caption.append(' · ',a);}
+    for(const [i,b] of [...host.children].entries())b.classList.toggle('active',i===index);
+  }
+  for(const [i,url] of unique.entries()){
+    const b=foreverElement('button','forever-thumb');b.setAttribute('aria-label','Screenshot '+(i+1));
+    foreverMedia(b,url,'Preview '+(i+1));b.addEventListener('click',()=>display(i));host.append(b);
+  }
+  display(0);
+}
+function foreverDetailStats(item,extra={}){
+  const host=$('foreverDetailStats');host.replaceChildren();
+  const installed=foreverView.library?.packages[item.id];
+  for(const [label,value] of [['Author',extra.author||item.author],['Source',item.source],['Category',item.category],['Latest release',item.version],['Installed',installed?.version||'Not installed'],['Updated',(extra.updated||item.updated)?.slice(0,10)],['Downloads',item.downloads>0?item.downloads.toLocaleString('en'):null],['License',extra.license]]){
+    if(!value)continue;const row=foreverElement('div','forever-stat');row.append(foreverElement('span','',label),foreverElement('strong','',value));host.append(row);
+  }
+}
 async function showForeverDetails(item){
   foreverView.detail=item;
   $('foreverDetailsTitle').textContent=item.name;
   $('foreverDetailsDescription').textContent=item.description;
-  $('foreverDetailsMetadata').textContent=item.source+' · '+item.category+' · Author distribution; private-server gameplay not verified.';
+  $('foreverDetailsMetadata').textContent=[item.author||item.source,item.category].join(' · ');
   $('foreverDetailsSource').href=item.url;
-  $('foreverDetailsInstall').hidden=item.mode!=='direct';
+  $('foreverDetailsInstall').hidden=!foreverCanInstall(item);
+  $('foreverDetailsInstall').textContent=foreverView.library?.packages[item.id]?'Reinstall addon':item.mode==='index'?'Check & install':'Install addon';
   $('foreverDetailsInstall').disabled=foreverView.busy;
-  $('foreverDetailsGallery').replaceChildren();
-  $('foreverDetailsReadme').textContent=item.repo?'Loading author documentation…':'Open the original source for screenshots, documentation and Forever release files.';
-  $('foreverDetails').showModal();
-  if(item.repo){
-    try{
-      const data=await api('addonDetails',{url:'https://github.com/'+item.repo});
+  foreverMedia($('foreverDetailIcon'),item.addonIcon||item.icon||item.image,item.name.slice(0,2).toUpperCase());
+  foreverDetailGallery(item,item.images);foreverDetailStats(item);
+  renderReadme(item.documentation||item.description,$('foreverDetailsReadme'));
+  $('foreverDetails').showModal();$('foreverDetails').scrollTop=0;
+  try{
+    let data=null,extra={};
+    if(item.hubId){
+      const h=await api('foreverHubDetails',{id:'hub:'+item.hubId});
       if(foreverView.detail!==item||!$('foreverDetails').open)return;
-      $('foreverDetailsMetadata').textContent=[item.source,item.category,data.author,data.license,data.updated?.slice(0,10),'Private-server gameplay not verified'].filter(Boolean).join(' · ');
-      $('foreverDetailsReadme').textContent=data.readme||data.description||data.warning||item.description;
-      for(const url of (data.images||[]).slice(0,12)){
-        const a=foreverElement('a');a.href=url;a.target='_blank';a.rel='noopener noreferrer';
-        const img=foreverElement('img');img.alt=item.name+' screenshot';img.loading='lazy';img.src=imageProxy(url);a.append(img);$('foreverDetailsGallery').append(a);
-      }
-    }catch(error){if(foreverView.detail===item)$('foreverDetailsReadme').textContent=error.message;}
-  }
+      data={...item,...h,id:item.id};foreverDetailGallery(data,[...(h.images||[]),...(item.images||[])]);foreverDetailStats(data);
+      renderReadme(h.documentation||item.documentation||item.description,$('foreverDetailsReadme'));
+    }
+    if(item.repo){
+      extra=await api('addonDetails',{url:'https://github.com/'+item.repo});
+      if(foreverView.detail!==item||!$('foreverDetails').open)return;
+      const photos=(extra.images||[]).filter(x=>!/badge|shields|patreon|donat|discord|\.svg(?:\?|$)/i.test(x));
+      foreverDetailGallery(data||item,[...(data?.images||item.images||[]),...photos]);
+      foreverDetailStats(data||item,extra);
+      renderReadme(extra.readme||data?.documentation||item.documentation||extra.description||item.description,$('foreverDetailsReadme'));
+    }
+  }catch{/* Keep the cached author information and previews visible. */}
 }
 function selectForeverTab(tab){
   foreverView.tab=tab;
@@ -973,6 +1089,9 @@ function selectForeverTab(tab){
 }
 function renderForeverLibrary(){
   const v=foreverView,list=$('foreverLibraryList');list.replaceChildren();
+  list.classList.toggle('forever-store-grid',v.tab==='discover');
+  $('foreverPagination').hidden=v.tab!=='discover';
+  $('foreverCatalogCredit').hidden=v.tab!=='discover';
   $('foreverLibraryToolbar').hidden=v.tab!=='discover';
   $('foreverImportPanel').hidden=v.tab!=='import';
   $('foreverUpdateAll').disabled=v.busy||!v.updates.some(x=>x.available);
@@ -983,14 +1102,17 @@ function renderForeverLibrary(){
   if(v.busy)$('foreverLibraryNotice').textContent='Working… keep the launcher open until this addon operation completes.';
   else $('foreverLibraryNotice').textContent=(v.library?'Forever build 71309 · '+v.library.installed.length+' installed addon folders · ':'Install Forever to manage files · ')+'No Tortoise files are changed.';
   if(v.tab==='discover'){
-    const term=$('foreverAddonSearch').value.trim().toLowerCase(),category=$('foreverAddonCategory').value,source=$('foreverAddonSource').value;
-    for(const item of v.catalog.filter(x=>(!category||x.category===category)&&(!source||x.source===source)&&[x.name,x.description,x.category].join(' ').toLowerCase().includes(term))){
-      const p=v.library?.packages[item.id];
-      const actions=[foreverButton('Details',()=>showForeverDetails(item))];
-      if(item.mode==='direct')actions.push(foreverButton(p?'Reinstall':'Install',()=>foreverAction('foreverAddonInstall',{id:item.id}),true));
-      else actions.push(foreverLink(item));
-      list.append(foreverCard(item.name,item.description,item.source+' · '+item.category+(p?' · '+p.version:''),actions,p?'Managed':item.mode==='direct'?'Author ZIP · TOC checked':'Manual download'));
-    }
+    const term=$('foreverAddonSearch').value.trim().toLowerCase(),category=$('foreverAddonCategory').value,source=$('foreverAddonSource').value,sort=$('foreverAddonSort').value;
+    const rows=v.catalog.filter(x=>(!category||x.category===category||x.categories?.includes(category))&&(!source||x.source===source)&&[x.name,x.description,x.category,...(x.categories||[]),x.author,x.repo].join(' ').toLowerCase().includes(term));
+    if(sort==='popular')rows.sort((a,b)=>(b.downloads||0)-(a.downloads||0));
+    if(sort==='recent')rows.sort((a,b)=>(Date.parse(b.updated)||0)-(Date.parse(a.updated)||0));
+    if(sort==='name')rows.sort((a,b)=>a.name.localeCompare(b.name));
+    const pages=Math.max(1,Math.ceil(rows.length/v.pageSize));v.page=Math.min(v.page,pages-1);
+    for(const item of rows.slice(v.page*v.pageSize,(v.page+1)*v.pageSize))list.append(foreverStoreCard(item));
+    $('foreverPageCount').textContent=rows.length?((v.page*v.pageSize+1)+'–'+Math.min(rows.length,(v.page+1)*v.pageSize)+' of '+rows.length+' addons'):'0 addons';
+    $('foreverPrev').disabled=v.page===0;$('foreverNext').disabled=v.page>=pages-1;
+    $('foreverAddonHeading').textContent=v.catalog.length+' addons · Original author sources · Interface 16001';
+    if(v.searching)$('foreverLibraryNotice').textContent='Searching WowUp Hub…';
   }else if(v.tab==='installed'){
     for(const item of v.library?.installed||[]){
       const actions=[];
@@ -1001,7 +1123,7 @@ function renderForeverLibrary(){
   }else if(v.tab==='updates'){
     list.append(foreverButton('Check GitHub releases',()=>refreshForeverLibrary(true)));
     for(const item of v.updates){
-      const title=v.catalog.find(x=>x.id===item.id)?.name||item.id;
+      const title=v.catalog.find(x=>x.id===item.id)?.name||item.name||item.id;
       list.append(foreverCard(title,item.error||('Installed: '+item.installed+' · Available: '+item.latest),'Original author release',item.available?[foreverButton('Update',()=>foreverAction('foreverAddonInstall',{id:item.id}),true)]:[],item.error?'Check failed':item.available?'Update available':'Current'));
     }
   }else if(v.tab==='packs'){
@@ -1011,7 +1133,7 @@ function renderForeverLibrary(){
     for(const profile of v.profiles)list.append(foreverCard(profile.name,profile.description,Object.entries(profile.values).map(([k,x])=>k+': '+x).join(' · '),[foreverButton('Apply profile',()=>foreverAction('foreverGraphicsApply',{id:profile.id}),true)],v.graphics?.active?.id===profile.id?'Active':'Config profile'));
     if(v.graphics?.canRestore)list.append(foreverButton('Restore previous graphics settings',()=>foreverAction('foreverGraphicsRestore')));
     for(const item of v.catalog.filter(x=>x.category==='Graphics')){
-      list.append(foreverCard(item.name,item.description,item.source,[item.mode==='direct'?foreverButton('Install addon',()=>foreverAction('foreverAddonInstall',{id:item.id}),true):foreverLink(item)],'Graphics addon'));
+      list.append(foreverCard(item.name,item.description,item.source,[foreverButton('Details',()=>showForeverDetails(item)),foreverCanInstall(item)?foreverButton('Install addon',()=>foreverAction('foreverAddonInstall',{id:item.id}),true):foreverLink(item)],'Graphics addon'));
     }
   }
   if(!list.childNodes.length&&v.tab!=='import')list.append(foreverElement('p','footnote','No matching entries.'));
@@ -1019,10 +1141,16 @@ function renderForeverLibrary(){
 async function refreshForeverLibrary(updates=false){
   if(foreverView.busy)return;
   try{
-    const data=await api('foreverAddonCatalog');Object.assign(foreverView,{catalog:data.items,packs:data.packs,profiles:data.profiles});
-    const category=$('foreverAddonCategory'),previous=category.value;
-    category.replaceChildren(new Option('All categories',''),...[...new Set(data.items.map(x=>x.category))].sort().map(x=>new Option(x,x)));
-    category.value=previous;
+    const data=await api('foreverAddonCatalog');Object.assign(foreverView,{curated:data.items,index:data.index||[],media:data.media||{},packs:data.packs,profiles:data.profiles});
+    foreverMergeHub(foreverView.hub.length?[]:data.hub||[]);renderForeverLibrary();
+    if(!foreverView.hubLoaded||updates){
+      foreverView.hubLoaded=true;
+      void api('foreverHubSearch',{query:'',force:updates}).then(r=>{foreverMergeHub(r.items);renderForeverLibrary();}).catch(()=>{foreverView.hubLoaded=false;});
+    }
+    if(!foreverView.indexLoaded||updates){
+      foreverView.indexLoaded=true;
+      void api('foreverOpenRefresh').then(r=>{foreverView.index=r.items;foreverCatalogMerge();foreverCategoryOptions();renderForeverLibrary();}).catch(()=>{foreverView.indexLoaded=false;});
+    }
     try{foreverView.library=await api('foreverAddonLibrary');}catch{foreverView.library=null;}
     if(foreverView.library&&(updates||foreverView.tab==='updates'))foreverView.updates=await api('foreverAddonUpdates',{force:updates});
     if(foreverView.library&&foreverView.tab==='mods')foreverView.graphics=await api('foreverGraphicsStatus');
@@ -1040,7 +1168,19 @@ async function foreverAction(action,args={}){
   finally{foreverView.busy=false;await refreshForeverLibrary(foreverView.tab==='updates');}
 }
 for(const b of document.querySelectorAll('[data-forever-tab]'))b.addEventListener('click',()=>selectForeverTab(b.dataset.foreverTab));
-for(const id of ['foreverAddonSearch','foreverAddonCategory','foreverAddonSource'])$(id).addEventListener(id==='foreverAddonSearch'?'input':'change',renderForeverLibrary);
+for(const id of ['foreverAddonCategory','foreverAddonSource','foreverAddonSort'])$(id).addEventListener('change',()=>{foreverView.page=0;renderForeverLibrary();});
+$('foreverAddonSearch').addEventListener('input',()=>{
+  const v=foreverView;v.page=0;clearTimeout(v.searchTimer);const generation=++v.searchId;
+  const query=$('foreverAddonSearch').value.trim();v.searching=query.length>=2;renderForeverLibrary();
+  if(!v.searching)return;
+  v.searchTimer=setTimeout(async()=>{
+    try{const r=await api('foreverHubSearch',{query});if(generation===v.searchId)foreverMergeHub(r.items);}
+    catch{/* Local snapshot remains searchable. */}
+    finally{if(generation===v.searchId){v.searching=false;renderForeverLibrary();}}
+  },350);
+});
+$('foreverPrev').addEventListener('click',()=>{foreverView.page--;renderForeverLibrary();$('foreverAddons').scrollTop=0;});
+$('foreverNext').addEventListener('click',()=>{foreverView.page++;renderForeverLibrary();$('foreverAddons').scrollTop=0;});
 $('foreverLibraryRefresh').addEventListener('click',()=>refreshForeverLibrary(true));
 $('foreverUpdateAll').addEventListener('click',()=>foreverAction('foreverAddonUpdateAll'));
 $('foreverImportZip').addEventListener('click',()=>foreverAction('foreverAddonImport',{filename:$('foreverZipPath').value.trim().replace(/^"|"$/g,'')}));
