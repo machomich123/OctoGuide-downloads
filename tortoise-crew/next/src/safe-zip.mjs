@@ -59,7 +59,8 @@ export function unpackZip(archive, destination, {
         raw.includes('\0') || raw.includes(':') || (flags & 1))
       throw new Error('Invalid or encrypted ZIP entry.');
     const pieces = raw.replace(/\/$/, '').split('/');
-    if (pieces.some(p => !p || p === '.' || p === '..' || /[<>:"|?*\x00-\x1f]/.test(p)))
+    if (pieces.some(p => !p || p === '.' || p === '..' || /[<>:"|?*\x00-\x1f]/.test(p) ||
+        /[. ]$/.test(p) || /^(?:CON|PRN|AUX|NUL|COM[1-9¹²³]|LPT[1-9¹²³])(?:\.|$)/i.test(p)))
       throw new Error('Unsafe ZIP entry path.');
     if (unixMode === 0xa000) continue; // Never follow archive symlinks.
     if (raw.endsWith('/')) continue;

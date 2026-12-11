@@ -254,6 +254,19 @@ body { padding:0; }
 .forever-error[hidden],#foreverErrorButton[hidden] { display:none!important; }
 .forever-error .results { max-height:220px; user-select:text; }
 .forever-error button { margin-top:8px; }
+.forever-library-toolbar { display:grid;grid-template-columns:minmax(150px,2fr) minmax(100px,1fr) minmax(100px,1fr);gap:8px;margin:12px 0; }
+.forever-library-toolbar[hidden],#foreverImportPanel[hidden] {display:none!important;}
+.forever-library-list {display:grid;gap:8px;margin:12px 0 24px;}
+.forever-addon-card {display:grid;grid-template-columns:46px minmax(0,1fr) auto;gap:12px;align-items:center;padding:12px;border:1px solid var(--line);background:var(--surface);border-radius:9px;}
+.forever-addon-icon {display:grid;place-items:center;width:46px;height:46px;background:#182d42;border:1px solid var(--line);border-radius:8px;color:var(--mint);font-weight:800;}
+.forever-addon-text {min-width:0;}
+.forever-addon-text h3 {margin:0 0 3px;font-size:15px;}
+.forever-addon-text p {margin:0 0 4px;color:var(--muted);font-size:12px;}
+.forever-addon-text small {display:block;color:var(--muted);overflow-wrap:anywhere;}
+.forever-addon-badge {display:inline-block;font-size:10px;border:1px solid var(--line);border-radius:4px;padding:2px 5px;margin-top:4px;color:var(--mint);}
+.forever-card-actions {display:flex;gap:6px;align-items:center;flex-wrap:wrap;}
+.forever-source-link {color:var(--mint);font-size:12px;padding:5px;}
+@media(max-width:720px){.forever-library-toolbar{grid-template-columns:1fr 1fr}.forever-library-toolbar input{grid-column:1/-1}.forever-addon-card{grid-template-columns:36px 1fr}.forever-addon-icon{width:36px;height:36px}.forever-card-actions{grid-column:2;}}
 .avatar-dialog { width:min(480px,94vw); max-height:90vh; overflow:auto; background:var(--surface); border:1px solid var(--line); border-radius:14px; color:var(--text); padding:20px; }
 .avatar-dialog::backdrop { background:#0009; }
 .avatar-grid { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:10px; }

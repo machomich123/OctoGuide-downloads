@@ -1,5 +1,9 @@
 import http from 'node:http';
 import { foreverStatus, beginForeverJob, playForever } from './forever-client.mjs';
+import { FOREVER_CATALOG, FOREVER_PACKS, FOREVER_MODS } from './forever-catalog.mjs';
+import { foreverLibrary, installForeverCatalog, importForeverZip, importForeverRelease, removeForeverPackage,
+  rollbackForever, foreverUpdates, installForeverPack, graphicsStatus, applyForeverGraphics,
+  restoreForeverGraphics } from './forever-addons.mjs';
 import { crewArt } from './crew-art.mjs';
 import { avatars, cacheSharedAvatars, setAvatar } from './avatars.mjs';
 import { readPresenceCache, cachePresence } from './presence-cache.mjs';
@@ -429,17 +433,55 @@ function fail(error) {
   return { ok: false, error: error?.message || 'Operation failed.' };
 }
 let bulkAddonUpdate;
+let foreverAddonJob = false;
+function foreverAddonGame() {
+  const status=foreverStatus(root);
+  if(!status.executablePresent || status.installedBuild!==status.build)throw Error('Install the pinned Forever client first.');
+  return path.join(status.directory,'_forever_');
+}
+function foreverAddonGuard(){
+  const s=foreverStatus(root);
+  return s.running || s.playing || state.gameStartPending || gameRunning();
+}
+async function foreverMutation(operation) {
+  if(foreverAddonJob)throw Error('Another Forever addon operation is running.');
+  foreverAddonJob=true;
+  try{return await operation(foreverAddonGame());}finally{foreverAddonJob=false;}
+}
 async function operate(action, args) {
   state.lastUiSeen = Date.now();
   switch (action) {
     case 'foreverStatus': return foreverStatus(root);
-    case 'foreverInstall': return beginForeverJob(root, 'install');
-    case 'foreverVerify': return beginForeverJob(root, 'verify');
+    case 'foreverInstall':
+    case 'foreverVerify':
+      if(foreverAddonJob)throw Error('Wait for the Forever addon operation.');
+      return beginForeverJob(root, action==='foreverInstall'?'install':'verify');
     case 'foreverPlay': {
+      if(foreverAddonJob)throw Error('Wait for the Forever addon operation.');
       const account = state.settings.username;
       if (!ACCOUNTS.includes(account)) throw new Error('Select your Crew account in Settings.');
       return playForever(root, account, String(args.password || '') || readCredential(root, account));
     }
+    case 'foreverAddonCatalog': return {items:FOREVER_CATALOG,packs:FOREVER_PACKS,profiles:FOREVER_MODS};
+    case 'foreverAddonLibrary': return foreverLibrary(foreverAddonGame());
+    case 'foreverAddonUpdates': return foreverUpdates(foreverAddonGame(),{force:args.force===true});
+    case 'foreverAddonInstall': return foreverMutation(game=>installForeverCatalog(game,String(args.id||''),foreverAddonGuard));
+    case 'foreverAddonImport': return foreverMutation(game=>importForeverZip(game,String(args.filename||''),foreverAddonGuard));
+    case 'foreverAddonGitHubImport': return foreverMutation(game=>importForeverRelease(game,String(args.url||''),foreverAddonGuard));
+    case 'foreverAddonRemove': return foreverMutation(game=>removeForeverPackage(game,String(args.id||''),foreverAddonGuard));
+    case 'foreverAddonRollback': return foreverMutation(game=>rollbackForever(game,foreverAddonGuard));
+    case 'foreverAddonPack': return foreverMutation(game=>installForeverPack(game,String(args.id||''),foreverAddonGuard));
+    case 'foreverAddonUpdateAll': return foreverMutation(async game=>{
+      const updates=await foreverUpdates(game,{force:true}),results=[];
+      for(const item of updates.filter(x=>x.available)){
+        try{await installForeverCatalog(game,item.id,foreverAddonGuard);results.push({id:item.id,ok:true});}
+        catch(error){results.push({id:item.id,ok:false,error:error.message});}
+      }
+      return {results,library:foreverLibrary(game)};
+    });
+    case 'foreverGraphicsStatus': return graphicsStatus(foreverAddonGame());
+    case 'foreverGraphicsApply': return foreverMutation(game=>applyForeverGraphics(game,String(args.id||''),foreverAddonGuard));
+    case 'foreverGraphicsRestore': return foreverMutation(game=>restoreForeverGraphics(game,foreverAddonGuard));
     case 'state': {
       const saved = storedAccounts(root);
       let native = { installed: false };
@@ -513,6 +555,7 @@ async function operate(action, args) {
       return launcherUpdateStatus(NEXT_VERSION);
     }
     case 'restartLauncher': {
+      if(foreverAddonJob)throw Error('Wait until the Forever addon operation completes.');
       if (gameRunning()) throw new Error('Close WoW before restarting the launcher.');
       const script = path.join(root, 'start-hidden.vbs');
       if (!fs.existsSync(script)) throw new Error('Hidden launcher is not installed yet.');

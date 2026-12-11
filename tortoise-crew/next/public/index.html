@@ -105,12 +105,37 @@
         </dialog>
       </section>
       <section id="foreverAddons" class="panel">
-        <h1 id="foreverAddonTitle">Forever WoW <em>addons.</em></h1>
-        <div class="surface settings-card">
-          <h2 id="foreverAddonHeading">Forever addon library</h2>
-          <p class="intro">Forever WoW has its own addon and mod library. Support for this client will be added later.</p>
-          <p class="footnote">Tortoise WoW addons, installations and updates are separate.</p>
+        <div class="addon-head">
+          <div><h1 id="foreverAddonTitle">Forever WoW <em>addons.</em></h1><p id="foreverAddonHeading" class="intro">Interface 16001 · Separate from Tortoise</p></div>
+          <div class="actions"><button id="foreverLibraryRefresh" class="small">Refresh</button><button id="foreverUpdateAll" class="small" disabled>Update all</button></div>
         </div>
+        <div class="addon-tabs" id="foreverLibraryTabs" aria-label="Forever library sections">
+          <button data-forever-tab="discover" class="active addon-tab">Discover</button>
+          <button data-forever-tab="installed" class="addon-tab">Installed</button>
+          <button data-forever-tab="updates" class="addon-tab">Updates</button>
+          <button data-forever-tab="packs" class="addon-tab">Packs</button>
+          <button data-forever-tab="import" class="addon-tab">Import</button>
+          <button data-forever-tab="mods" class="addon-tab">Graphics &amp; mods</button>
+        </div>
+        <div id="foreverLibraryToolbar" class="forever-library-toolbar">
+          <input id="foreverAddonSearch" type="search" placeholder="Search Forever addons…" aria-label="Search Forever addons">
+          <select id="foreverAddonCategory" aria-label="Filter category"><option value="">All categories</option></select>
+          <select id="foreverAddonSource" aria-label="Filter source"><option value="">All sources</option><option>GitHub</option><option>CurseForge</option></select>
+        </div>
+        <div id="foreverLibraryNotice" class="footnote" role="status" aria-live="polite">Choose a tab.</div>
+        <div id="foreverLibraryError" class="forever-error" hidden><pre id="foreverLibraryErrorText" class="results"></pre><button id="foreverCopyLibraryError" class="small">Copy error details</button></div>
+        <div id="foreverLibraryList" class="forever-library-list" aria-live="polite"></div>
+        <div class="surface" id="foreverImportPanel" hidden>
+          <h2>Import an addon ZIP</h2>
+          <p class="intro">Download the Forever 1.60.1 release from its original author. Paste the ZIP's full path below. The launcher checks interface 16001 and never installs executable or DLL files.</p>
+          <label>ZIP FILE<input id="foreverZipPath" placeholder="C:\\Users\\You\\Downloads\\Addon.zip"></label>
+          <div class="actions"><button id="foreverImportZip" class="primary">Import ZIP safely</button><button id="foreverRollbackAddon">Undo last addon operation</button></div>
+          <h2>Import from GitHub</h2>
+          <p class="footnote">Paste the original author's stable release asset link (not a source-code archive). Updates for custom imports are manual.</p>
+          <label>GITHUB RELEASE ZIP<input id="foreverReleaseUrl" placeholder="https://github.com/author/addon/releases/download/v1.0/addon.zip"></label>
+          <button id="foreverImportRelease" class="primary">Download and install</button>
+        </div>
+        <dialog id="foreverDetails" class="addon-details"><div class="detail-head"><h2 id="foreverDetailsTitle"></h2><button id="foreverDetailsClose" class="small">Close</button></div><p id="foreverDetailsDescription"></p><p id="foreverDetailsMetadata" class="footnote"></p><div class="actions"><a id="foreverDetailsSource" target="_blank" rel="noopener noreferrer">Original source</a><button id="foreverDetailsInstall" class="primary">Install</button></div><h3>Author screenshots</h3><div id="foreverDetailsGallery" class="detail-gallery"></div><h3>Documentation</h3><pre id="foreverDetailsReadme" class="results"></pre></dialog>
       </section>
       <section id="settings" class="panel">
         <h1>Launcher <em>settings.</em></h1>

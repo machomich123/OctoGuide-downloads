@@ -104,8 +104,7 @@ function openSettings(id) {
 $('modsButton').addEventListener('click', () => {
   document.querySelector('[data-tab="addons"]').click();
   if (selectedGame() === 'forever') {
-    $('foreverAddonTitle').textContent = 'Forever WoW mods.';
-    $('foreverAddonHeading').textContent = 'Forever mod library';
+    selectForeverTab('mods');
   } else selectAddonTab('packs');
 });
 let presenceCache = null;
@@ -494,7 +493,7 @@ function renderAddons() {
 function selectAddonTab(tab) {
   catalogView.tab = tab;
   catalogView.page = 0;
-  for (const el of document.querySelectorAll('.addon-tab'))
+  for (const el of document.querySelectorAll('[data-addon-tab]'))
     el.classList.toggle('active', el.dataset.addonTab === tab);
   renderAddons();
   if (tab === 'installed') {
@@ -696,7 +695,7 @@ async function installAddon(item) {
     message(error.message, true);
   }
 }
-for (const tab of document.querySelectorAll('.addon-tab'))
+for (const tab of document.querySelectorAll('[data-addon-tab]'))
   tab.addEventListener('click', () => selectAddonTab(tab.dataset.addonTab));
 for (const item of ['addonSearch', 'addonSort', 'addonPageSize']) {
   $(item).addEventListener(item === 'addonSearch' ? 'input' : 'change', () => {
@@ -747,8 +746,8 @@ protect($('scanClients'), async () => {
 });
 document.querySelector('[data-tab="addons"]').addEventListener('click', () => {
   if (selectedGame() === 'forever') {
-    $('foreverAddonTitle').textContent = 'Forever WoW addons.';
-    $('foreverAddonHeading').textContent = 'Forever addon library';
+    selectForeverTab('discover');
+    void refreshForeverLibrary();
     return;
   }
   void refreshInstalledAddons();
@@ -911,3 +910,145 @@ function refreshClientIndicator() {
   const installed = Boolean($('wowPath').value.trim());
   $('realmReady').textContent = installed ? 'Tortoise WoW · Client configured' : 'Tortoise WoW · Client not configured';
 }
+
+// Forever has its own catalog, install inventory and settings. No Turtle paths
+// or addon handlers are reused for mutations.
+const foreverView={tab:'discover',catalog:[],packs:[],profiles:[],library:null,updates:[],graphics:null,busy:false,detail:null};
+function foreverElement(tag,cls,text){
+  const e=document.createElement(tag);if(cls)e.className=cls;if(text!==undefined)e.textContent=text;return e;
+}
+function foreverButton(text,callback,primary=false){
+  const b=foreverElement('button',primary?'primary small':'small',text);
+  b.disabled=foreverView.busy;b.addEventListener('click',callback);return b;
+}
+function foreverLink(item){
+  const a=foreverElement('a','forever-source-link','Open source');
+  a.href=item.url;a.target='_blank';a.rel='noopener noreferrer';return a;
+}
+function foreverError(error){
+  const text=String(error?.message||error);
+  $('foreverLibraryErrorText').textContent='Forever Addon Manager\n'+text;
+  $('foreverLibraryError').hidden=false;
+}
+function foreverCard(name,description,meta,actions,badge){
+  const row=foreverElement('article','forever-addon-card');
+  const icon=foreverElement('span','forever-addon-icon',name.slice(0,2).toUpperCase());
+  const content=foreverElement('div','forever-addon-text');
+  content.append(foreverElement('h3','',name),foreverElement('p','',description||''),foreverElement('small','',meta||''));
+  if(badge)content.append(foreverElement('span','forever-addon-badge',badge));
+  const controls=foreverElement('div','forever-card-actions');controls.append(...actions);
+  row.append(icon,content,controls);return row;
+}
+async function showForeverDetails(item){
+  foreverView.detail=item;
+  $('foreverDetailsTitle').textContent=item.name;
+  $('foreverDetailsDescription').textContent=item.description;
+  $('foreverDetailsMetadata').textContent=item.source+' · '+item.category+' · Author distribution; private-server gameplay not verified.';
+  $('foreverDetailsSource').href=item.url;
+  $('foreverDetailsInstall').hidden=item.mode!=='direct';
+  $('foreverDetailsInstall').disabled=foreverView.busy;
+  $('foreverDetailsGallery').replaceChildren();
+  $('foreverDetailsReadme').textContent=item.repo?'Loading author documentation…':'Open the original source for screenshots, documentation and Forever release files.';
+  $('foreverDetails').showModal();
+  if(item.repo){
+    try{
+      const data=await api('addonDetails',{url:'https://github.com/'+item.repo});
+      if(foreverView.detail!==item||!$('foreverDetails').open)return;
+      $('foreverDetailsMetadata').textContent=[item.source,item.category,data.author,data.license,data.updated?.slice(0,10),'Private-server gameplay not verified'].filter(Boolean).join(' · ');
+      $('foreverDetailsReadme').textContent=data.readme||data.description||data.warning||item.description;
+      for(const url of (data.images||[]).slice(0,12)){
+        const a=foreverElement('a');a.href=url;a.target='_blank';a.rel='noopener noreferrer';
+        const img=foreverElement('img');img.alt=item.name+' screenshot';img.loading='lazy';img.src=imageProxy(url);a.append(img);$('foreverDetailsGallery').append(a);
+      }
+    }catch(error){if(foreverView.detail===item)$('foreverDetailsReadme').textContent=error.message;}
+  }
+}
+function selectForeverTab(tab){
+  foreverView.tab=tab;
+  for(const button of document.querySelectorAll('[data-forever-tab]'))button.classList.toggle('active',button.dataset.foreverTab===tab);
+  $('foreverAddonTitle').textContent=tab==='mods'?'Forever WoW mods.':'Forever WoW addons.';
+  renderForeverLibrary();
+  if(tab==='updates')void refreshForeverLibrary(true);
+  if(tab==='mods')void refreshForeverLibrary();
+}
+function renderForeverLibrary(){
+  const v=foreverView,list=$('foreverLibraryList');list.replaceChildren();
+  $('foreverLibraryToolbar').hidden=v.tab!=='discover';
+  $('foreverImportPanel').hidden=v.tab!=='import';
+  $('foreverUpdateAll').disabled=v.busy||!v.updates.some(x=>x.available);
+  $('foreverUpdateAll').textContent='Update all'+(v.updates.some(x=>x.available)?' ('+v.updates.filter(x=>x.available).length+')':'');
+  $('foreverRollbackAddon').disabled=v.busy||!v.library?.canRollback;
+  $('foreverImportZip').disabled=v.busy;
+  $('foreverImportRelease').disabled=v.busy;
+  if(v.busy)$('foreverLibraryNotice').textContent='Working… keep the launcher open until this addon operation completes.';
+  else $('foreverLibraryNotice').textContent=(v.library?'Forever build 71309 · '+v.library.installed.length+' installed addon folders · ':'Install Forever to manage files · ')+'No Tortoise files are changed.';
+  if(v.tab==='discover'){
+    const term=$('foreverAddonSearch').value.trim().toLowerCase(),category=$('foreverAddonCategory').value,source=$('foreverAddonSource').value;
+    for(const item of v.catalog.filter(x=>(!category||x.category===category)&&(!source||x.source===source)&&[x.name,x.description,x.category].join(' ').toLowerCase().includes(term))){
+      const p=v.library?.packages[item.id];
+      const actions=[foreverButton('Details',()=>showForeverDetails(item))];
+      if(item.mode==='direct')actions.push(foreverButton(p?'Reinstall':'Install',()=>foreverAction('foreverAddonInstall',{id:item.id}),true));
+      else actions.push(foreverLink(item));
+      list.append(foreverCard(item.name,item.description,item.source+' · '+item.category+(p?' · '+p.version:''),actions,p?'Managed':item.mode==='direct'?'Author ZIP · TOC checked':'Manual download'));
+    }
+  }else if(v.tab==='installed'){
+    for(const item of v.library?.installed||[]){
+      const actions=[];
+      if(item.packageId&&!item.protected)actions.push(foreverButton('Remove package',()=>{if(confirm('Remove the managed package containing '+item.name+'? SavedVariables are kept.'))void foreverAction('foreverAddonRemove',{id:item.packageId});}));
+      list.append(foreverCard(item.name,item.title||'Installed addon folder',(item.version||'Version unknown')+' · '+(item.toc||'No matching TOC'),actions,item.protected?'Built-in':item.compatible?(item.packageId?'Managed · 16001':'Unmanaged · 16001'):'Compatibility not confirmed'));
+    }
+    if(v.library?.missing?.length)list.append(foreverElement('pre','results','Missing dependencies (built-in APIs may not appear as folders):\n'+v.library.missing.map(x=>x.addon+' → '+x.dependency).join('\n')));
+  }else if(v.tab==='updates'){
+    list.append(foreverButton('Check GitHub releases',()=>refreshForeverLibrary(true)));
+    for(const item of v.updates){
+      const title=v.catalog.find(x=>x.id===item.id)?.name||item.id;
+      list.append(foreverCard(title,item.error||('Installed: '+item.installed+' · Available: '+item.latest),'Original author release',item.available?[foreverButton('Update',()=>foreverAction('foreverAddonInstall',{id:item.id}),true)]:[],item.error?'Check failed':item.available?'Update available':'Current'));
+    }
+  }else if(v.tab==='packs'){
+    for(const pack of v.packs)list.append(foreverCard(pack.name,pack.description,pack.items.map(id=>v.catalog.find(x=>x.id===id)?.name||id).join(' · '),[foreverButton('Install pack',()=>foreverAction('foreverAddonPack',{id:pack.id}),true)],'Curated pack'));
+  }else if(v.tab==='mods'){
+    list.append(foreverElement('p','footnote','Graphics profiles change only selected Forever configuration settings. Asset replacement and native DLL mods are not supported.'));
+    for(const profile of v.profiles)list.append(foreverCard(profile.name,profile.description,Object.entries(profile.values).map(([k,x])=>k+': '+x).join(' · '),[foreverButton('Apply profile',()=>foreverAction('foreverGraphicsApply',{id:profile.id}),true)],v.graphics?.active?.id===profile.id?'Active':'Config profile'));
+    if(v.graphics?.canRestore)list.append(foreverButton('Restore previous graphics settings',()=>foreverAction('foreverGraphicsRestore')));
+    for(const item of v.catalog.filter(x=>x.category==='Graphics')){
+      list.append(foreverCard(item.name,item.description,item.source,[item.mode==='direct'?foreverButton('Install addon',()=>foreverAction('foreverAddonInstall',{id:item.id}),true):foreverLink(item)],'Graphics addon'));
+    }
+  }
+  if(!list.childNodes.length&&v.tab!=='import')list.append(foreverElement('p','footnote','No matching entries.'));
+}
+async function refreshForeverLibrary(updates=false){
+  if(foreverView.busy)return;
+  try{
+    const data=await api('foreverAddonCatalog');Object.assign(foreverView,{catalog:data.items,packs:data.packs,profiles:data.profiles});
+    const category=$('foreverAddonCategory'),previous=category.value;
+    category.replaceChildren(new Option('All categories',''),...[...new Set(data.items.map(x=>x.category))].sort().map(x=>new Option(x,x)));
+    category.value=previous;
+    try{foreverView.library=await api('foreverAddonLibrary');}catch{foreverView.library=null;}
+    if(foreverView.library&&(updates||foreverView.tab==='updates'))foreverView.updates=await api('foreverAddonUpdates',{force:updates});
+    if(foreverView.library&&foreverView.tab==='mods')foreverView.graphics=await api('foreverGraphicsStatus');
+    renderForeverLibrary();
+  }catch(error){foreverError(error);}
+}
+async function foreverAction(action,args={}){
+  if(foreverView.busy)return;
+  foreverView.busy=true;$('foreverLibraryError').hidden=true;renderForeverLibrary();
+  try{
+    const result=await api(action,args);
+    if(result.results?.some(x=>!x.ok))throw Error(result.results.map(x=>x.id+': '+(x.ok?'installed':x.error)).join('\n'));
+    message('Forever operation completed.');
+  }catch(error){foreverError(error);message(error.message,true);}
+  finally{foreverView.busy=false;await refreshForeverLibrary(foreverView.tab==='updates');}
+}
+for(const b of document.querySelectorAll('[data-forever-tab]'))b.addEventListener('click',()=>selectForeverTab(b.dataset.foreverTab));
+for(const id of ['foreverAddonSearch','foreverAddonCategory','foreverAddonSource'])$(id).addEventListener(id==='foreverAddonSearch'?'input':'change',renderForeverLibrary);
+$('foreverLibraryRefresh').addEventListener('click',()=>refreshForeverLibrary(true));
+$('foreverUpdateAll').addEventListener('click',()=>foreverAction('foreverAddonUpdateAll'));
+$('foreverImportZip').addEventListener('click',()=>foreverAction('foreverAddonImport',{filename:$('foreverZipPath').value.trim().replace(/^"|"$/g,'')}));
+$('foreverImportRelease').addEventListener('click',()=>foreverAction('foreverAddonGitHubImport',{url:$('foreverReleaseUrl').value.trim()}));
+$('foreverRollbackAddon').addEventListener('click',()=>foreverAction('foreverAddonRollback'));
+$('foreverDetailsClose').addEventListener('click',()=>$('foreverDetails').close());
+$('foreverDetailsInstall').addEventListener('click',()=>{const id=foreverView.detail?.id;$('foreverDetails').close();if(id)void foreverAction('foreverAddonInstall',{id});});
+$('foreverCopyLibraryError').addEventListener('click',async()=>{
+  try{await navigator.clipboard.writeText($('foreverLibraryErrorText').textContent);message('Error details copied.');}
+  catch{const r=document.createRange();r.selectNodeContents($('foreverLibraryErrorText'));const s=window.getSelection();s.removeAllRanges();s.addRange(r);}
+});
