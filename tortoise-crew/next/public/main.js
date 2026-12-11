@@ -754,7 +754,8 @@ protect($('checkUpdates'), async () => {
   const result = await run('updateStatus', {}, 'Check GitHub launcher updates');
   $('updateStatus').textContent = 'Installed: ' + result.current +
     ' · GitHub: ' + result.latest +
-    (result.available ? ' · Restart to install the update.' : ' · Up to date.');
+    (result.available ? ' · Restart to install the update.' :
+      result.ahead ? ' · Installed version is newer than the published release.' : ' · Up to date.');
 });
 protect($('restartLauncher'), async () => {
   if (!confirm('Close this launcher window and restart to check GitHub for a new version? Close WoW first.')) return;

@@ -3,6 +3,7 @@ import { foreverStatus, beginForeverJob, playForever } from './forever-client.mj
 import { crewArt } from './crew-art.mjs';
 import { avatars, setAvatar } from './avatars.mjs';
 import { readPresenceCache, cachePresence } from './presence-cache.mjs';
+import { launcherUpdateStatus } from './update-status.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
@@ -497,16 +498,7 @@ async function operate(action, args) {
         crewApiUrl: state.settings.crewApiUrl };
     }
     case 'updateStatus': {
-      const url = 'https://raw.githubusercontent.com/machomich123/OctoGuide-downloads/main/tortoise-crew/next/update.json';
-      const response = await fetch(url, { cache: 'no-store', signal: AbortSignal.timeout(10000) });
-      if (!response.ok) throw new Error('GitHub launcher update metadata unavailable.');
-      const contents = await response.text();
-      if (contents.length > 8192) throw new Error('Unexpected update metadata size.');
-      const release = JSON.parse(contents);
-      if (!/^\d+\.\d+\.\d+$/.test(release.version || ''))
-        throw new Error('Invalid launcher update version.');
-      return { current: NEXT_VERSION, latest: release.version,
-        available: release.version !== NEXT_VERSION };
+      return launcherUpdateStatus(NEXT_VERSION);
     }
     case 'restartLauncher': {
       if (gameRunning()) throw new Error('Close WoW before restarting the launcher.');
