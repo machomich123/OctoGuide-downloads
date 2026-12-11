@@ -1,4 +1,5 @@
 import http from 'node:http';
+import { foreverStatus, beginForeverJob, playForever } from './forever-client.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
@@ -410,6 +411,14 @@ let bulkAddonUpdate;
 async function operate(action, args) {
   state.lastUiSeen = Date.now();
   switch (action) {
+    case 'foreverStatus': return foreverStatus(root);
+    case 'foreverInstall': return beginForeverJob(root, 'install');
+    case 'foreverVerify': return beginForeverJob(root, 'verify');
+    case 'foreverPlay': {
+      const account = state.settings.username;
+      if (!ACCOUNTS.includes(account)) throw new Error('Select your Crew account in the Tortoise WoW tab.');
+      return playForever(root, account, String(args.password || '') || readCredential(root, account));
+    }
     case 'state': {
       const saved = storedAccounts(root);
       let native = { installed: false };

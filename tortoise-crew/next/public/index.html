@@ -13,9 +13,10 @@
   <div class="layout">
     <aside class="sidebar">
       <div class="logo">✧ TORTOISE <span>CREW</span></div>
-      <p class="eyebrow">PRIVATE VANILLA REALM</p>
+      <p class="eyebrow">PRIVATE WOW REALMS</p>
       <nav aria-label="Launcher sections">
-        <button class="nav active" data-tab="realm">✦ Realm</button>
+        <button class="nav active" data-tab="realm">Tortoise WoW</button>
+        <button class="nav" data-tab="forever">WoW Forever</button>
         <button class="nav" data-tab="addons">▤ Addons</button>
         <button class="nav" data-tab="settings">⚙ Settings</button>
       </nav>
@@ -28,7 +29,7 @@
     </aside>
     <main>
       <div class="topbar">
-        <span>WORLD OF WARCRAFT / VANILLA</span>
+        <span>WORLD OF WARCRAFT / CREW</span>
         <div class="topbar-status">
           <span id="launcherVersion" class="launcher-version" aria-label="Installed launcher version">v…</span>
           <span id="serviceStatus">● Checking realm…</span>
@@ -56,6 +57,23 @@
             <button id="homeUpdateAll" disabled>Update all addons (…)</button>
           </div>
           <p class="footnote">Your account is verified while this launcher is open, with no WoW process running. After Play, the game starts hidden and appears when Character Selection is ready. Failed login attempts fall back to normal WoW login.</p>
+        </div>
+      </section>
+      <section id="forever" class="panel">
+        <div class="hero"><span class="eyebrow mint">YOUR SECOND WORLD</span><h1>WoW <em>Forever.</em></h1><p>ForeverCore | separate game installation | build 71309</p></div>
+        <div class="surface">
+          <h2>Forever client</h2>
+          <p class="footnote" id="foreverDirectory">Loading client path...</p>
+          <p id="foreverStatus" aria-live="polite">Checking installation...</p>
+          <div class="actions">
+            <button id="foreverInstall" class="primary">Download / resume / repair</button>
+            <button id="foreverVerify">Verify files</button>
+            <input id="foreverPassword" type="password" autocomplete="current-password" aria-label="Crew password" placeholder="Crew password if not saved">
+            <button id="foreverPlay" disabled>Play Forever</button>
+          </div>
+          <p class="footnote">Downloads use the exact pinned build and Blizzard CDN. Your Tortoise client and addons are not changed. Repair reuses intact files.</p>
+          <pre class="results" id="foreverLog" aria-live="polite">No installation output yet.</pre>
+          <p class="footnote">Uses your selected Crew account. On first Play, Windows may ask you to approve the Forever Crew private TLS CA for pl3.plugged.host. Approve only that certificate; the game then starts automatically.</p>
         </div>
       </section>
       <section id="addons" class="panel">

@@ -691,3 +691,30 @@ async function initial() {
   message('Tortoise Crew Launcher ready.');
 }
 initial().catch(error => message(error.message, true));
+
+// Forever client jobs run independently of the launcher window.
+async function refreshForever() {
+  try {
+    const s = await api('foreverStatus');
+    $('foreverDirectory').textContent = s.directory + ' | pinned ' + s.build;
+    $('foreverStatus').textContent = s.running ? 'Working: ' + (s.job.action || 'install') :
+      (s.playStatus || ((s.job.status || (s.installedBuild === s.build ? 'Ready to play' : 'Not installed')) + (s.installedBuild ? ' | installed build ' + s.installedBuild : '')));
+    $('foreverInstall').disabled = s.running || s.playing || !s.engineAvailable;
+    $('foreverVerify').disabled = s.running || s.playing || !s.engineAvailable || !s.executablePresent;
+    $('foreverPlay').disabled = s.running || s.playing || !s.realmReady || !s.executablePresent || s.installedBuild !== s.build;
+    $('foreverLog').textContent = s.log || 'No installation output yet.';
+  } catch (error) { $('foreverStatus').textContent = error.message; }
+}
+for (const [id, action] of [['foreverInstall','foreverInstall'],['foreverVerify','foreverVerify']]) {
+  protect($(id), async () => {
+    await run(action, {}, 'Forever client job');
+    await refreshForever();
+  });
+}
+document.querySelector('[data-tab="forever"]').addEventListener('click',refreshForever);
+protect($('foreverPlay'), async () => {
+  const input = $('foreverPassword');
+  try { await run('foreverPlay', {password: input.value}, 'Play Forever'); }
+  finally { input.value = ''; await refreshForever(); }
+});
+setInterval(() => { if ($('forever').classList.contains('active')) void refreshForever(); }, 2000);
