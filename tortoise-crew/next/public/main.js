@@ -42,11 +42,13 @@ function protect(button, task) {
     finally { button.disabled = false; }
   });
 }
+function selectedGame() { return document.body.dataset.game || 'realm'; }
 for (const button of document.querySelectorAll('.nav')) {
   button.addEventListener('click', () => {
     for (const nav of document.querySelectorAll('.nav')) nav.classList.toggle('active', nav === button);
+    const target = button.dataset.tab === 'addons' && selectedGame() === 'forever' ? 'foreverAddons' : button.dataset.tab;
     for (const panel of document.querySelectorAll('.panel'))
-      panel.classList.toggle('active', panel.id === button.dataset.tab);
+      panel.classList.toggle('active', panel.id === target);
     if (['realm', 'forever'].includes(button.dataset.tab))
       document.body.dataset.game = button.dataset.tab;
   });
@@ -97,27 +99,34 @@ function openSettings(id) {
 }
 $('modsButton').addEventListener('click', () => {
   document.querySelector('[data-tab="addons"]').click();
-  selectAddonTab('packs');
+  if (selectedGame() === 'forever') {
+    $('foreverAddonTitle').textContent = 'Forever WoW mods.';
+    $('foreverAddonHeading').textContent = 'Forever mod library';
+  } else selectAddonTab('packs');
 });
 let presenceCache = null;
+let presenceMode = 'checking';
+let presencePending = false;
 function renderPresence() {
-  if (!presenceCache) return;
-  const online = presenceCache;
+  const online = presenceCache || {};
   const users = Object.keys(portraits);
   const query = $('friendSearch').value.trim().toLowerCase();
-  $('onlineCount').textContent = users.filter(user => online[user]).length + ' Online';
+  $('onlineCount').textContent = presenceCache ? users.filter(user => online[user]).length + ' Online' : 'Checking…';
+  $('onlineCount').title = presenceMode === 'live' ? 'Live realm status' : presenceMode === 'cached' ? 'Last known status · refreshing' : 'Live status unavailable';
+  if (presenceMode === 'cached') $('onlineCount').textContent += ' · cached';
+  if (presenceMode === 'unavailable') $('onlineCount').textContent = 'Status unknown';
   $('players').replaceChildren();
-  for (const active of [true, false]) {
-    const group = users.filter(user => Boolean(online[user]) === active);
+  for (const active of (presenceCache ? [true, false] : [null])) {
+    const group = active === null ? users : users.filter(user => Boolean(online[user]) === active);
     const visible = group.filter(user => user.toLowerCase().includes(query));
     if (!visible.length) continue;
     const heading = document.createElement('div');
     heading.className = 'presence-heading';
-    heading.textContent = (active ? 'ONLINE' : 'OFFLINE') + ' (' + group.length + ')';
+    heading.textContent = (active === null ? 'CREW' : active ? 'ONLINE' : 'OFFLINE') + ' (' + group.length + ')';
     $('players').append(heading);
     for (const user of visible) {
       const div = document.createElement('div');
-      div.className = 'player' + (active ? ' is-online' : ' is-offline');
+      div.className = 'player' + (active === null ? ' is-unknown' : active ? ' is-online' : ' is-offline');
       const portrait = document.createElement('span');
       portrait.className = 'portrait';
       portraitStyle(portrait, user);
@@ -125,7 +134,7 @@ function renderPresence() {
       info.className = 'player-info';
       const name = document.createElement('span'), status = document.createElement('small');
       name.textContent = user;
-      status.textContent = active ? 'Online · Tortoise WoW' : 'Offline · Tortoise WoW';
+      status.textContent = active === null ? (presenceMode === 'unavailable' ? 'Status unknown' : 'Checking…') : active ? 'Online · Tortoise WoW' : 'Offline';
       info.append(name, status);
       div.append(portrait, info);
       $('players').append(div);
@@ -134,11 +143,29 @@ function renderPresence() {
 }
 $('friendSearch').addEventListener('input', renderPresence);
 async function updatePresence() {
+  if (presencePending) return;
+  presencePending = true;
   try {
     const { online } = await api('presence');
     presenceCache = online;
+    presenceMode = 'live';
     renderPresence();
-  } catch { presenceCache = null; $('onlineCount').textContent = 'Unknown'; $('players').textContent = 'Status unknown'; }
+  } catch { presenceMode = presenceCache ? 'cached' : 'unavailable'; renderPresence(); }
+  finally { presencePending = false; }
+}
+async function startPresence() {
+  renderPresence();
+  try {
+    const snapshot = await api('presenceSnapshot');
+    if (snapshot.avatars) portraits = snapshot.avatars;
+    if (snapshot.cached?.online) {
+      presenceCache = snapshot.cached.online;
+      presenceMode = 'cached';
+    }
+    renderPresence();
+  } catch { /* Live query still runs if the local cache is unavailable. */ }
+  void updatePresence();
+  setInterval(updatePresence, 30000);
 }
 function account() { return $('account').value; }
 let savedAccountSet = new Set();
@@ -710,6 +737,11 @@ protect($('scanClients'), async () => {
   if (result.clients.length) $('source').value = result.clients[0];
 });
 document.querySelector('[data-tab="addons"]').addEventListener('click', () => {
+  if (selectedGame() === 'forever') {
+    $('foreverAddonTitle').textContent = 'Forever WoW addons.';
+    $('foreverAddonHeading').textContent = 'Forever addon library';
+    return;
+  }
   void refreshInstalledAddons();
   if (!catalogView.loaded) void refreshCatalog(false);
   else void refreshManagedStatus();
@@ -752,6 +784,7 @@ async function initial() {
   }
   if (state.avatars) portraits = state.avatars;
   refreshProfile();
+  renderPresence();
   savedAccountSet = new Set(state.savedAccounts);
   accountPreferenceMap = state.preferences || {};
   applyAccountPreferences();
@@ -769,10 +802,10 @@ async function initial() {
   } catch {
     $('serviceStatus').textContent = '○ Realm service unavailable';
   }
-  await updatePresence();
-  setInterval(updatePresence, 30000);
+  if (presenceMode !== 'live') void updatePresence();
   message('Tortoise Crew Launcher ready.');
 }
+if (key && /^[0-9a-f]{64}$/.test(key)) void startPresence();
 initial().catch(error => message(error.message, true));
 
 // Forever client jobs run independently of the launcher window.

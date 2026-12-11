@@ -2,6 +2,7 @@ import http from 'node:http';
 import { foreverStatus, beginForeverJob, playForever } from './forever-client.mjs';
 import { crewArt } from './crew-art.mjs';
 import { avatars, setAvatar } from './avatars.mjs';
+import { readPresenceCache, cachePresence } from './presence-cache.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
@@ -511,8 +512,10 @@ async function operate(action, args) {
     }
     case 'status':
       return await crewRequest(state.settings.crewApiUrl, '/v1/health');
+    case 'presenceSnapshot':
+      return { cached: readPresenceCache(root), avatars: avatars(root) };
     case 'presence':
-      return { online: await crewPresence(state.settings.crewApiUrl) };
+      return cachePresence(root, await crewPresence(state.settings.crewApiUrl));
     case 'play': {
       if (state.gameStartPending) throw new Error('Game launch is already in progress.');
       state.gameStartPending = true;
