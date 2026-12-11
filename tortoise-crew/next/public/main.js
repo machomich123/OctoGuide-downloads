@@ -912,7 +912,7 @@ function refreshClientIndicator() {
 
 // Forever has its own catalog, install inventory and settings. No Turtle paths
 // or addon handlers are reused for mutations.
-const foreverView={tab:'discover',catalog:[],curated:[],hub:[],index:[],media:{},packs:[],profiles:[],library:null,updates:[],graphics:null,busy:false,detail:null,page:0,pageSize:24,searching:false,searchId:0,searchTimer:null};
+const foreverView={tab:'discover',catalog:[],curated:[],hub:[],index:[],media:{},sourceMedia:{},packs:[],profiles:[],library:null,updates:[],graphics:null,busy:false,detail:null,page:0,pageSize:24,searching:false,searchId:0,searchTimer:null};
 function foreverElement(tag,cls,text){
   const e=document.createElement(tag);if(cls)e.className=cls;if(text!==undefined)e.textContent=text;return e;
 }
@@ -929,17 +929,56 @@ function foreverError(error){
   $('foreverLibraryErrorText').textContent='Forever Addon Manager\n'+text;
   $('foreverLibraryError').hidden=false;
 }
-function foreverMedia(host,url,fallback,cls=''){
+function foreverMedia(host,url,fallback,cls='',onResult=()=>{}){
   host.replaceChildren();
   const placeholder=foreverElement('span','forever-media-fallback',fallback);
   host.append(placeholder);
-  if(!url)return;
+  const candidates=[...new Set((Array.isArray(url)?url:[url]).filter(Boolean))];
+  if(!candidates.length){onResult(null);return;}
   const img=foreverElement('img',cls);
   img.alt=fallback;img.loading='lazy';img.decoding='async';
-  img.onload=()=>{placeholder.hidden=true;img.classList.add('loaded');};
-  img.onerror=()=>{img.remove();placeholder.hidden=false;};
-  img.src=imageProxy(url);host.append(img);
+  img.onload=()=>{if(!host.contains(img))return;placeholder.hidden=true;img.classList.add('loaded');onResult(candidates[index]);};
+  let index=0;
+  img.onerror=()=>{if(!host.contains(img))return;if(++index<candidates.length){img.src=imageProxy(candidates[index]);return;}img.remove();placeholder.hidden=false;onResult(null);};
+  img.src=imageProxy(candidates[0]);host.append(img);
 }
+const foreverSourceCache=new Map(),foreverSourceQueue=[];
+let foreverSourceActive=0;
+function foreverSourceArgs(item,full=false){
+  return {id:item.mediaId||item.id,repo:item.repo||'',wagoUrl:item.wagoUrl||'',curseforgeId:item.curseforgeId||0,full};
+}
+function foreverApplyMedia(item,data){
+  if(!data)return item;
+  return {...item,author:data.author||item.author,description:data.description||item.description,
+    documentation:data.documentation||item.documentation,addonIcon:data.icon||item.addonIcon,
+    image:data.image||item.image,images:[...new Set([...(item.images||[]),...(data.images||[])])]};
+}
+function foreverSources(item){
+  return [...new Set([item.source,...(item.sources||[]),item.repo?'GitHub':null,item.curseforgeUrl?'CurseForge':null,item.wagoUrl?'Wago':null].filter(Boolean))];
+}
+function foreverSourcePump(){
+  while(foreverSourceActive<3&&foreverSourceQueue.length){
+    const task=foreverSourceQueue.shift();
+    if(!task.card.isConnected){task.resolve(null);continue;}
+    foreverSourceActive++;
+    api('foreverSourceDetails',foreverSourceArgs(task.item)).then(task.resolve,()=>task.resolve(null)).finally(()=>{foreverSourceActive--;foreverSourcePump();});
+  }
+}
+const foreverMediaObserver=new IntersectionObserver(entries=>{
+  for(const entry of entries){
+    if(!entry.isIntersecting)continue;
+    foreverMediaObserver.unobserve(entry.target);
+    const task=entry.target.foreverMediaTask;
+    if(!task||!entry.target.isConnected)continue;
+    const {item,apply}=task;
+    if(foreverSourceCache.has(item.id)){Promise.resolve(foreverSourceCache.get(item.id)).then(apply);continue;}
+    const result=new Promise(resolve=>foreverSourceQueue.push({item,card:entry.target,resolve}));
+    foreverSourceCache.set(item.id,result);
+    result.then(data=>{if(!data)foreverSourceCache.delete(item.id);else apply(data);});
+    if(foreverSourceCache.size>250)foreverSourceCache.delete(foreverSourceCache.keys().next().value);
+    foreverSourcePump();
+  }
+},{rootMargin:'100px'});
 function foreverCatalogMerge(){
   const v=foreverView,used=new Set(),items=[];
   for(const item of v.curated){
@@ -948,8 +987,9 @@ function foreverCatalogMerge(){
       try{return new RegExp(item.asset,'i').test(decodeURIComponent(new URL(h.releaseUrl).pathname.split('/').at(-1)))&&new RegExp(item.tag,'i').test(h.version);}catch{return false;}
     });
     if(hit)used.add(hit.id);
-    const media=v.media[item.id]||{};
-    items.push({...hit,...media,...item,images:[...new Set([...(hit?.images||[]),...(media.images||[])])],image:hit?.image||media.image,icon:media.icon||hit?.icon});
+    const media=v.media[item.id]||{},source=v.sourceMedia[item.id]||{};
+    items.push({...hit,...media,...item,...source,mediaId:item.id,curseforgeUrl:item.source==='CurseForge'?item.url:undefined,
+      images:[...new Set([...(source.images||[]),...(hit?.images||[]),...(media.images||[])])],image:source.image||hit?.image||media.image,icon:source.icon||media.icon||hit?.icon});
   }
   for(const h of v.hub)if(!used.has(h.id))items.push(h);
   const nameKey=x=>String(x||'').toLowerCase().replace(/[^a-z0-9]/g,'');
@@ -968,13 +1008,23 @@ function foreverCatalogMerge(){
       if(!match.downloads)match.downloads=x.downloads;
       if(!match.updated)match.updated=x.updated;
       match.categories=x.categories;
+      match.curseforgeUrl=match.curseforgeUrl||x.curseforgeUrl;
+      match.curseforgeId=match.curseforgeId||x.curseforgeId;
+      match.wagoUrl=match.wagoUrl||x.wagoUrl;
+      if(!match.description||/Forever addon from the author/i.test(match.description))match.description=x.description;
       continue;
     }
-    const duplicate=names.get(nameKey(x.name));
+    const aliases={'index:bigwigs':'big-wigs','index:dbm-core':'deadly-boss-mods','index:plater':'plater-nameplates','index:pawn':'pawn','index:bartender4':'bartender4'};
+    const duplicate=items.find(m=>m.id===aliases[x.id])||names.get(nameKey(x.name));
     // A manual source-only card can be superseded by a catalog entry that
     // has a verified author repository and an installation candidate.
     if(duplicate?.mode==='manual'&&x.mode==='index'&&!v.library?.packages[duplicate.id]){
       items.splice(items.indexOf(duplicate),1);
+      items.push({...x,mediaId:duplicate.id,description:duplicate.description||x.description,documentation:duplicate.documentation||x.documentation,
+        author:duplicate.author||x.author,images:[...new Set([...(duplicate.images||[]),...(x.images||[])])],
+        image:duplicate.image||x.image,addonIcon:x.icon||duplicate.icon,curseforgeUrl:x.curseforgeUrl||duplicate.curseforgeUrl,curseforgeId:x.curseforgeId||duplicate.curseforgeId,
+        wagoUrl:x.wagoUrl||duplicate.wagoUrl,sources:[...new Set([duplicate.source,x.source])]});
+      continue;
     }else if(duplicate&&(!x.repo||duplicate.repo?.toLowerCase()===x.repo.toLowerCase()))continue;
     items.push(x);
   }
@@ -994,24 +1044,40 @@ function foreverArt(item){
   const art=foreverElement('div','forever-store-art');
   const preview=item.images?.[0],cover=preview||item.image||item.addonIcon||item.icon;
   if(!preview&&!item.image)art.classList.add('is-icon');
-  foreverMedia(art,cover,item.name.slice(0,2).toUpperCase());
-  art.append(foreverElement('span','forever-art-tag',preview?'Author preview':item.image?'Project artwork':item.addonIcon||item.source==='Open catalog'&&item.icon?'Addon icon':item.icon?'Author icon':'No image'));
+  const tag=foreverElement('span','forever-art-tag',cover?'Loading preview':'No published image');
+  foreverMedia(art,[cover,item.image,item.addonIcon,item.icon],item.name.slice(0,2).toUpperCase(),'',url=>{
+    const isPreview=url&&(item.images||[]).includes(url),isArtwork=url&&url===item.image;
+    art.classList.toggle('is-icon',!isPreview&&!isArtwork);
+    tag.textContent=!url?'No available image':isPreview?'Author preview':isArtwork?'Project artwork':'Icon';
+  });
+  art.append(tag);
   return art;
 }
 function foreverStoreCard(item){
   const v=foreverView,p=v.library?.packages[item.id],card=foreverElement('article','forever-store-card');
+  let current=item;
   const art=foreverArt(item),preview=foreverElement('button','forever-art-button');
-  preview.setAttribute('aria-label','Preview '+item.name);preview.append(art);preview.addEventListener('click',()=>showForeverDetails(item));
+  preview.setAttribute('aria-label','Preview '+item.name);preview.append(art);preview.addEventListener('click',()=>showForeverDetails(current));
   const body=foreverElement('div','forever-store-body'),title=foreverElement('button','forever-store-title',item.name);
-  title.addEventListener('click',()=>showForeverDetails(item));
+  title.addEventListener('click',()=>showForeverDetails(current));
   const meta=foreverElement('p','forever-store-meta',[item.author||item.source,item.category].filter(Boolean).join(' · '));
   const desc=foreverElement('p','forever-store-desc',item.description);
   const badges=foreverElement('div','forever-store-badges');
   badges.append(foreverElement('span','forever-addon-badge',p?'Installed':item.mode==='index'?'16001 indexed':foreverCanInstall(item)?'Forever release':'Source download'));
   if(item.downloads>0)badges.append(foreverElement('span','forever-store-downloads',Intl.NumberFormat('en',{notation:'compact'}).format(item.downloads)+' downloads'));
   const foot=foreverElement('div','forever-store-footer');
-  foot.append(foreverButton('Details',()=>showForeverDetails(item)),foreverCanInstall(item)?foreverButton(p?'Reinstall':item.mode==='index'?'Check & install':'Install',()=>foreverAction('foreverAddonInstall',{id:item.id}),true):foreverLink(item));
-  body.append(title,meta,desc,badges,foot);card.append(preview,body);return card;
+  foot.append(foreverButton('Details',()=>showForeverDetails(current)),foreverCanInstall(item)?foreverButton(p?'Reinstall':item.mode==='index'?'Check & install':'Install',()=>foreverAction('foreverAddonInstall',{id:item.id}),true):foreverLink(item));
+  body.append(title,meta,desc,badges,foot);card.append(preview,body);
+  if((!item.images?.length||!item.description||/Forever addon listed|Forever addon from the author/i.test(item.description))&&(item.repo||item.wagoUrl||item.curseforgeId)){
+    card.foreverMediaTask={item,apply:data=>{
+      if(!card.isConnected||!data)return;
+      current=foreverApplyMedia(current,data);
+      desc.textContent=current.description;meta.textContent=[current.author||current.source,current.category].filter(Boolean).join(' · ');
+      if(data.images?.length||data.icon||data.image)preview.replaceChildren(foreverArt(current));
+    }};
+    foreverMediaObserver.observe(card);
+  }
+  return card;
 }
 function foreverCard(name,description,meta,actions,badge){
   const row=foreverElement('article','forever-addon-card');
@@ -1029,10 +1095,14 @@ function foreverDetailGallery(item,images){
   function display(index){
     const url=unique[index]||item.image||item.addonIcon||item.icon;
     stage.classList.toggle('is-icon',!unique.length&&!item.image);
-    foreverMedia(stage,url,unique.length?'Preview unavailable':item.image?'Artwork unavailable':item.name.slice(0,2).toUpperCase());
     const caption=$('foreverPreviewCaption');
-    caption.textContent=unique.length?'Author-provided preview '+(index+1)+' of '+unique.length:item.image?'Project artwork · no gameplay screenshot supplied':item.addonIcon||item.source==='Open catalog'&&item.icon?'Addon icon · no screenshot supplied':item.icon?'Author icon · no screenshot supplied':'The author has not supplied a preview.';
-    if(url){const a=foreverElement('a','forever-preview-original','Open original ↗');a.href=url;a.target='_blank';a.rel='noopener noreferrer';caption.append(' · ',a);}
+    caption.textContent=url?'Loading author media…':'No published preview available.';
+    foreverMedia(stage,[url,item.image,item.addonIcon,item.icon],unique.length?'Preview unavailable':item.image?'Artwork unavailable':item.name.slice(0,2).toUpperCase(),'',actual=>{
+      const isPreview=actual&&unique.includes(actual),isArtwork=actual&&actual===item.image;
+      stage.classList.toggle('is-icon',!isPreview&&!isArtwork);
+      caption.textContent=!actual?'No available preview.':isPreview?'Author preview '+(index+1)+' of '+unique.length+' · may show another WoW version':isArtwork?'Project artwork · no available screenshot':'Icon · no available screenshot';
+      if(actual){const a=foreverElement('a','forever-preview-original','Open original ↗');a.href=actual;a.target='_blank';a.rel='noopener noreferrer';caption.append(' · ',a);}
+    });
     for(const [i,b] of [...host.children].entries())b.classList.toggle('active',i===index);
   }
   for(const [i,url] of unique.entries()){
@@ -1052,32 +1122,30 @@ async function showForeverDetails(item){
   foreverView.detail=item;
   $('foreverDetailsTitle').textContent=item.name;
   $('foreverDetailsDescription').textContent=item.description;
-  $('foreverDetailsMetadata').textContent=[item.author||item.source,item.category].join(' · ');
+  $('foreverDetailsMetadata').textContent=[item.author||item.source,item.category,foreverSources(item).join(' / ')].join(' · ');
   $('foreverDetailsSource').href=item.url;
+  const links=$('foreverAlternateSources');links.replaceChildren();
+  for(const [label,url] of [['CurseForge',item.curseforgeUrl],['Wago',item.wagoUrl],['GitHub',item.repo?'https://github.com/'+item.repo:null]]){
+    if(!url||url===item.url)continue;const a=foreverElement('a','',label+' ↗');a.href=url;a.target='_blank';a.rel='noopener noreferrer';links.append(a);
+  }
   $('foreverDetailsInstall').hidden=!foreverCanInstall(item);
   $('foreverDetailsInstall').textContent=foreverView.library?.packages[item.id]?'Reinstall addon':item.mode==='index'?'Check & install':'Install addon';
   $('foreverDetailsInstall').disabled=foreverView.busy;
-  foreverMedia($('foreverDetailIcon'),item.addonIcon||item.icon||item.image,item.name.slice(0,2).toUpperCase());
+  foreverMedia($('foreverDetailIcon'),[item.addonIcon,item.icon,item.image],item.name.slice(0,2).toUpperCase());
   foreverDetailGallery(item,item.images);foreverDetailStats(item);
   renderReadme(item.documentation||item.description,$('foreverDetailsReadme'));
   $('foreverDetails').showModal();$('foreverDetails').scrollTop=0;
-  try{
-    let data=null,extra={};
-    if(item.hubId){
-      const h=await api('foreverHubDetails',{id:'hub:'+item.hubId});
-      if(foreverView.detail!==item||!$('foreverDetails').open)return;
-      data={...item,...h,id:item.id};foreverDetailGallery(data,[...(h.images||[]),...(item.images||[])]);foreverDetailStats(data);
-      renderReadme(h.documentation||item.documentation||item.description,$('foreverDetailsReadme'));
-    }
-    if(item.repo){
-      extra=await api('addonDetails',{url:'https://github.com/'+item.repo});
-      if(foreverView.detail!==item||!$('foreverDetails').open)return;
-      const photos=(extra.images||[]).filter(x=>!/badge|shields|patreon|donat|discord|\.svg(?:\?|$)/i.test(x));
-      foreverDetailGallery(data||item,[...(data?.images||item.images||[]),...photos]);
-      foreverDetailStats(data||item,extra);
-      renderReadme(extra.readme||data?.documentation||item.documentation||extra.description||item.description,$('foreverDetailsReadme'));
-    }
-  }catch{/* Keep the cached author information and previews visible. */}
+  const results=await Promise.allSettled([api('foreverSourceDetails',foreverSourceArgs(item,true)),
+    item.hubId?api('foreverHubDetails',{id:'hub:'+item.hubId}):Promise.resolve(null)]);
+  if(foreverView.detail!==item||!$('foreverDetails').open)return;
+  const h=results[1].status==='fulfilled'?results[1].value:null;
+  const extra=results[0].status==='fulfilled'?results[0].value:null;
+  const data=foreverApplyMedia({...item,images:[...new Set([...(item.images||[]),...(h?.images||[])])],
+    documentation:item.documentation||h?.documentation,description:item.description||h?.description},extra);
+  $('foreverDetailsDescription').textContent=data.description||'No description published by the author.';
+  foreverMedia($('foreverDetailIcon'),[data.addonIcon,data.icon,data.image],data.name.slice(0,2).toUpperCase());
+  foreverDetailGallery(data,data.images);foreverDetailStats(data,extra||{});
+  renderReadme(data.documentation||data.description,$('foreverDetailsReadme'));
 }
 function selectForeverTab(tab){
   foreverView.tab=tab;
@@ -1103,7 +1171,7 @@ function renderForeverLibrary(){
   else $('foreverLibraryNotice').textContent=(v.library?'Forever build 71309 · '+v.library.installed.length+' installed addon folders · ':'Install Forever to manage files · ')+'No Tortoise files are changed.';
   if(v.tab==='discover'){
     const term=$('foreverAddonSearch').value.trim().toLowerCase(),category=$('foreverAddonCategory').value,source=$('foreverAddonSource').value,sort=$('foreverAddonSort').value;
-    const rows=v.catalog.filter(x=>(!category||x.category===category||x.categories?.includes(category))&&(!source||x.source===source)&&[x.name,x.description,x.category,...(x.categories||[]),x.author,x.repo].join(' ').toLowerCase().includes(term));
+    const rows=v.catalog.filter(x=>(!category||x.category===category||x.categories?.includes(category))&&(!source||foreverSources(x).includes(source))&&[x.name,x.description,x.category,...(x.categories||[]),x.author,x.repo].join(' ').toLowerCase().includes(term));
     if(sort==='popular')rows.sort((a,b)=>(b.downloads||0)-(a.downloads||0));
     if(sort==='recent')rows.sort((a,b)=>(Date.parse(b.updated)||0)-(Date.parse(a.updated)||0));
     if(sort==='name')rows.sort((a,b)=>a.name.localeCompare(b.name));
@@ -1141,7 +1209,7 @@ function renderForeverLibrary(){
 async function refreshForeverLibrary(updates=false){
   if(foreverView.busy)return;
   try{
-    const data=await api('foreverAddonCatalog');Object.assign(foreverView,{curated:data.items,index:data.index||[],media:data.media||{},packs:data.packs,profiles:data.profiles});
+    const data=await api('foreverAddonCatalog');Object.assign(foreverView,{curated:data.items,index:data.index||[],media:data.media||{},sourceMedia:data.sourceMedia||{},packs:data.packs,profiles:data.profiles});
     foreverMergeHub(foreverView.hub.length?[]:data.hub||[]);renderForeverLibrary();
     if(!foreverView.hubLoaded||updates){
       foreverView.hubLoaded=true;

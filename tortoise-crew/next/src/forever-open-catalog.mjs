@@ -30,6 +30,8 @@ export function normalizeOpenCatalog(data){
     const categories=(a.tags||[]).map(t=>tags.get(t)).filter(Boolean);
     items.push({id:'index:'+a.id,name,description:text(a.summary,500)||'Forever addon listed in the open community catalog.',
       author:text(a.author,100),category:categories[0]||'Utilities',categories,source:'Open catalog',repo:repo||undefined,url:sourceUrl,
+      curseforgeUrl:safeLink(a.links?.curseforge),wagoUrl:safeLink(a.links?.wago),
+      curseforgeId:Number.isSafeInteger(a.sources?.find(s=>s.type==='curseforge')?.projectId)?a.sources.find(s=>s.type==='curseforge').projectId:null,
       mode:repo&&folders.length&&!a.linkOnly?'index':'manual',folders,icon:icon(a.icon),image:null,images:[],
       downloads:Number.isFinite(a.downloads?.total)?a.downloads.total:0,updated:text(edition.released,20),
       caution:!!a.trust?.careful,requires:(a.requires||[]).filter(x=>typeof x==='string').slice(0,30)});

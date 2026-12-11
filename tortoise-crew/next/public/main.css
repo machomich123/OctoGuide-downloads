@@ -323,6 +323,7 @@ body { padding:0; }
 .forever-detail-action{display:flex;flex-direction:column;gap:12px;text-align:center;}
 .forever-detail-action .primary{width:100%;font-size:14px;}
 .forever-detail-action a{font-size:12px;}
+.forever-detail-links{display:flex;gap:8px;flex-wrap:wrap;justify-content:center;}
 .forever-stat{display:flex;flex-direction:column;gap:4px;padding:9px 0;border-bottom:1px solid var(--line);}
 .forever-stat:first-child{padding-top:0;}
 .forever-stat:last-child{border:0;padding-bottom:0;}

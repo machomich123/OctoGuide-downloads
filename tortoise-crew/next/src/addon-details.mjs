@@ -11,7 +11,8 @@ export function allowedImageUrl(value) {
     if (url.protocol !== 'https:' || url.username || url.password || url.port ||
         url.href.length > 1600 || url.hash ||
         !['github.com', 'raw.githubusercontent.com', 'user-images.githubusercontent.com',
-          'avatars.githubusercontent.com', 'i.imgur.com'].some(host =>
+          'avatars.githubusercontent.com', 'i.imgur.com', 'media.forgecdn.net',
+          'cdn.wago.io', 'cdn-wow.mmoui.com'].some(host =>
             url.hostname === host) &&
         !url.hostname.endsWith('.githubusercontent.com')) return null;
     return url.href;

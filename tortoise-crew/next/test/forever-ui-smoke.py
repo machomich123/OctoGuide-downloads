@@ -40,6 +40,25 @@ with tempfile.TemporaryDirectory(prefix="crew-ui-") as tmp:
             page.screenshot(path=str(ART / "forever-061-details.png"))
             print("Detail screenshots:", page.locator("#foreverDetailsGallery .forever-thumb").count())
             page.locator("#foreverDetailsClose").click()
+            page.locator("#foreverAddonSource").select_option("CurseForge")
+            page.locator("#foreverAddonSearch").fill("Auctionator")
+            card = page.locator(".forever-store-card").filter(has=page.locator(".forever-store-title", has_text="Auctionator")).first
+            card.locator("img.loaded").wait_for(timeout=45000)
+            card.locator(".forever-store-title").click()
+            page.locator("#foreverDetailPreview img.loaded").wait_for(timeout=45000)
+            assert page.locator("#foreverDetailsGallery .forever-thumb").count() >= 2
+            assert "Auction" in page.locator("#foreverDetailsReadme").inner_text()
+            page.screenshot(path=str(ART / "forever-063-curseforge.png"))
+            page.locator("#foreverDetailsClose").click()
+            page.locator("#foreverAddonSource").select_option("Wago")
+            page.locator("#foreverAddonSearch").fill("Bartender4")
+            card = page.locator(".forever-store-card").filter(has=page.locator(".forever-store-title", has_text="Bartender4")).first
+            card.locator("img.loaded").wait_for(timeout=45000)
+            card.locator(".forever-store-title").click()
+            page.locator("#foreverDetailPreview img.loaded").wait_for(timeout=45000)
+            assert len(page.locator("#foreverDetailsReadme").inner_text()) > 80
+            page.locator("#foreverDetailsClose").click()
+            page.locator("#foreverAddonSource").select_option("")
             page.locator("#foreverAddonSearch").fill("")
             page.locator("#foreverNext").click()
             assert page.locator("#foreverPageCount").inner_text().startswith("25")

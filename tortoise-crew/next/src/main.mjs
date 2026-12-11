@@ -3,6 +3,7 @@ import { foreverStatus, beginForeverJob, playForever } from './forever-client.mj
 import { FOREVER_CATALOG, FOREVER_PACKS, FOREVER_MODS } from './forever-catalog.mjs';
 import { hubSearch, hubItem, hubSnapshot, curatedMedia } from './forever-hub.mjs';
 import { openSnapshot, refreshOpenCatalog, OPEN_CATALOG_CREDIT } from './forever-open-catalog.mjs';
+import { sourceMedia, sourceDetails } from './forever-source-details.mjs';
 import { foreverLibrary, installForeverCatalog, importForeverZip, importForeverRelease, removeForeverPackage,
   rollbackForever, foreverUpdates, installForeverPack, graphicsStatus, applyForeverGraphics,
   restoreForeverGraphics } from './forever-addons.mjs';
@@ -464,7 +465,8 @@ async function operate(action, args) {
       if (!ACCOUNTS.includes(account)) throw new Error('Select your Crew account in Settings.');
       return playForever(root, account, String(args.password || '') || readCredential(root, account));
     }
-    case 'foreverAddonCatalog': return {items:FOREVER_CATALOG,hub:hubSnapshot(),index:openSnapshot(),credit:OPEN_CATALOG_CREDIT,media:curatedMedia(),packs:FOREVER_PACKS,profiles:FOREVER_MODS};
+    case 'foreverAddonCatalog': return {items:FOREVER_CATALOG,hub:hubSnapshot(),index:openSnapshot(),credit:OPEN_CATALOG_CREDIT,media:curatedMedia(),sourceMedia:sourceMedia(),packs:FOREVER_PACKS,profiles:FOREVER_MODS};
+    case 'foreverSourceDetails': return sourceDetails(args);
     case 'foreverOpenRefresh': return {items:await refreshOpenCatalog()};
     case 'foreverHubSearch': return {items:await hubSearch(String(args.query||''),{force:args.force===true})};
     case 'foreverHubDetails': return hubItem(String(args.id||''));
