@@ -20,8 +20,14 @@ async function getBytes(url, max) {
   });
   if (!url.startsWith(BASE) || url.includes('#') || (url.includes('?') && !freshSource))
     throw new Error('Unexpected GitHub launcher URL.');
-  const response = await fetch(url, { cache: 'no-store', signal: AbortSignal.timeout(25000) });
-  if (!response.ok || response.url !== url) throw new Error('Official GitHub resource unavailable.');
+  const isManifest = url.startsWith(BASE + 'update.json?nonce=');
+  const freshUrl = isManifest ?
+    'https://api.github.com/repos/machomich123/OctoGuide-downloads/contents/tortoise-crew/next/update.json?ref=main&nonce=' + url.split('nonce=')[1] :
+    url.replace('/main/tortoise-crew/', '/refs/heads/main/tortoise-crew/');
+  const response = await fetch(freshUrl, { cache: 'no-store',
+    headers: isManifest ? { Accept: 'application/vnd.github.raw+json', 'Cache-Control': 'no-cache' } : {},
+    signal: AbortSignal.timeout(25000) });
+  if (!response.ok || response.url !== freshUrl) throw new Error('Official GitHub resource unavailable.');
   const chunks = [];
   let size = 0;
   for await (const chunk of response.body) {
@@ -86,8 +92,10 @@ export async function installOnce({
 } = {}) {
   if (process.platform !== 'win32') throw new Error('Tortoise Crew requires Windows.');
   const oldApp = path.join(root, 'app');
-  if (!fs.existsSync(path.join(oldApp, 'src', 'main.mjs')))
-    throw new Error('Install the existing Tortoise Crew v1.0.13 launcher first.');
+  const hadApp = fs.existsSync(oldApp);
+  if (hadApp && !fs.existsSync(path.join(oldApp, 'src', 'main.mjs')))
+    throw new Error('The existing launcher folder is incomplete. Nothing changed.');
+  fs.mkdirSync(root, { recursive: true });
   const manifest = JSON.parse((await download(BASE + 'update.json?nonce=' +
     crypto.randomBytes(8).toString('hex'), 8192)).toString('utf8'));
   assertManifest(manifest);
@@ -103,7 +111,7 @@ export async function installOnce({
   const loader = path.join(root, '.trusted-zip-' + crypto.randomUUID() + '.mjs');
   fs.mkdirSync(stage);
   fs.writeFileSync(loader, extractor, { mode: 0o600 });
-  let previous = null, priorBootstrap = null;
+  let previous = null, priorBootstrap = null, installedApp = false, changedBootstrap = false;
   const shortcutBackups = [];
   const iconMarker = path.join(root, 'launcher-icon.json');
   const priorIconMarker = fs.existsSync(iconMarker) ? fs.readFileSync(iconMarker) : null;
@@ -128,14 +136,19 @@ export async function installOnce({
     if (start) await closeOldNode(root);
     const backups = path.join(root, 'backups');
     fs.mkdirSync(backups, { recursive: true });
-    previous = path.join(backups, 'app-before-onboarding-' + Date.now());
-    fs.renameSync(oldApp, previous);
+    if (hadApp) {
+      const backup = path.join(backups, 'app-before-onboarding-' + Date.now());
+      fs.renameSync(oldApp, backup);
+      previous = backup;
+    }
     fs.renameSync(stage, oldApp);
+    installedApp = true;
     if (fs.existsSync(bootstrapPath)) {
       priorBootstrap = bootstrapPath + '.previous-' + Date.now();
       fs.copyFileSync(bootstrapPath, priorBootstrap);
     }
     fs.writeFileSync(bootstrapPath, bootstrap);
+    changedBootstrap = true;
     const { installHiddenShortcuts } = await import(
       pathToFileURL(path.join(oldApp, 'src', 'hidden-start.mjs')).href);
     // Use the selected icon immediately on the actual Windows Known Folder
@@ -158,6 +171,14 @@ export async function installOnce({
     if (iconHash) fs.writeFileSync(iconMarker,
       JSON.stringify({ sha256: iconHash, installedUtc: new Date().toISOString() }), { mode: 0o600 });
     if (start) {
+      const legacy = path.join(path.dirname(root), 'TortoiseCrewLauncher');
+      try {
+        const { discoverAndSaveClient } = await import(
+          pathToFileURL(path.join(oldApp, 'src', 'client-discovery.mjs')).href);
+        console.log(discoverAndSaveClient(root, legacy) ? 'Existing Turtle client located.' :
+          'No verified client found; select WoW.exe in Settings.');
+      }
+      catch { console.log('Client detection unavailable; select WoW.exe in Settings.'); }
       const proof = path.join(root, 'startup-proof.json');
       if (fs.existsSync(proof)) fs.unlinkSync(proof);
       const child = spawn(result.shellHost, ['//B', '//Nologo', result.script],
@@ -177,14 +198,15 @@ export async function installOnce({
     }
     return { installed: manifest.version, shortcuts: links, backup: previous };
   } catch (error) {
-    if (previous && fs.existsSync(previous)) {
-      if (fs.existsSync(oldApp)) {
+    if (installedApp || previous) {
+      if (installedApp && fs.existsSync(oldApp)) {
         const failed = path.join(root, 'backups', 'failed-first-install-' + Date.now());
         fs.renameSync(oldApp, failed);
       }
-      fs.renameSync(previous, oldApp);
+      if (previous && fs.existsSync(previous)) fs.renameSync(previous, oldApp);
       if (priorBootstrap && fs.existsSync(priorBootstrap))
         fs.copyFileSync(priorBootstrap, bootstrapPath);
+      else if (changedBootstrap && fs.existsSync(bootstrapPath)) fs.unlinkSync(bootstrapPath);
       for (const { target, backup } of shortcutBackups) {
         if (backup) fs.copyFileSync(backup, target);
         else if (fs.existsSync(target)) fs.unlinkSync(target);

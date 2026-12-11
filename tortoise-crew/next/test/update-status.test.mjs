@@ -15,7 +15,8 @@ test('each manual update check fetches a fresh manifest and compares numeric ver
   const request = async (url, options) => {
     urls.push(url);
     assert.equal(options.cache, 'no-store');
-    assert.match(url, /update\.json\?nonce=[a-f0-9]{16}$/);
+    assert.equal(options.headers.Accept, 'application/vnd.github.raw+json');
+    assert.match(url, /^https:\/\/api\.github\.com\/repos\/machomich123\/OctoGuide-downloads\/contents\/tortoise-crew\/next\/update\.json\?ref=main&nonce=[a-f0-9]{16}$/);
     return reply(url, manifest('0.5.10'));
   };
   assert.deepEqual(await launcherUpdateStatus('0.5.4', { request }),
