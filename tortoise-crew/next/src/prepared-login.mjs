@@ -6,6 +6,8 @@ import { inflateSync } from 'node:zlib';
 import { readJson, writeJsonAtomic } from './config.mjs';
 import { openRelayStream } from './relay.mjs';
 import { authenticateWoW, PreparedWorld, localAuth } from './wow-session.mjs';
+import { addonFingerprintAsync } from './addon-fingerprint-async.mjs';
+import {prepareInParallel} from './v42-parallel-preflight.mjs';
 
 // On software-rendered/custom clients the visible game can take >45 seconds
 // to reach world authentication after Play. Keep the verified prepared world
@@ -75,18 +77,23 @@ export class PreparedLogin {
   async prepare() {
     const began=performance.now();
     try {
-      const auth = await authenticateWoW(await this.open('auth'), this.account, this.password);
-      this.report('srp-verified', Math.round(performance.now()-began));
-      const realm = auth.realms.find(r=>!(r.flags&3));
-      if (!realm) { auth.key.fill(0); throw new Error('No ready realm.'); }
-      this.realm=realm;
-      this.fingerprint=addonFingerprint(this.game,this.account);
+      const {auth,fingerprint}=await prepareInParallel(async()=>{
+        const result=await authenticateWoW(await this.open('auth'),this.account,this.password);
+        this.report('srp-verified',Math.round(performance.now()-began));return result;
+      },async()=>{
+        const fingerprintStart=performance.now();const digest=await addonFingerprintAsync(this.game,this.account);
+        this.report('addon-fingerprint-duration',Math.round(performance.now()-fingerprintStart));return digest;
+      },()=>this.disposed);
+      const realm=auth.realms.find(r=>!(r.flags&3));
+      if(!realm){auth.key.fill(0);throw new Error('No ready realm.');}
+      this.realm=realm;this.fingerprint=fingerprint;
       let blob=null;
       try {
         const cache=readJson(path.join(this.root,'prepared-addon-info.json'),null);
         if (cache?.version===1 && cache.fingerprint===this.fingerprint && cache.game===this.game)
           blob=validateAddonBlob(Buffer.from(cache.blob,'base64'));
       } catch { /* Missing, malformed, or changed cache uses live addon data. */ }
+      this.report(blob===null?'addon-cache-miss':'addon-cache-hit',Math.round(performance.now()-began));
       let worldStream;
       try { worldStream=await this.open('world'); }
       catch (error) { auth.key.fill(0); throw error; }

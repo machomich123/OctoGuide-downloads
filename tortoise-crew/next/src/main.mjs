@@ -33,6 +33,7 @@ import { inspectPartyInventory, partyInventoryStatus,
 import { accountPreferences, setAccountPreferences } from './preferences.mjs';
 import { addonDetails, imageData } from './addon-details.mjs';
 import { closeAppWindow } from './close-app.mjs';
+import { canRetireClosedGame, retireClosedWow } from './closed-game-relaunch.mjs';
 import { startAutoLogin } from './wow-autologin.mjs';
 import {
   inspectNativeInstant, installNativeInstant, uninstallNativeInstant,
@@ -41,6 +42,8 @@ import {
 import { saveNativeCredential } from './native-vault.mjs';
 import { focusVerifiedGame, revealVerifiedGameSync } from './focus-wow.mjs';
 import { LoginPreflight } from './login-preflight.mjs';
+import { shouldPrepare, singleFlight } from './v40-startup-policy.mjs';
+import { warmMpq } from './v49-mpq-prewarm.mjs';
 import { PreparedLogin } from './prepared-login.mjs';
 import { createConnectionDiagnostics } from './connection-diagnostics.mjs';
 import { launcherIconBytes, materializeLauncherIcon, ICON_SHA256 } from './launcher-icon.mjs';
@@ -62,7 +65,7 @@ const remembered = readJson(path.join(root, 'verified-account.json'), {});
 const state = { settings: loadSettings(root, previous), game: null, relay: null,
   nativeWatch: null, nativeGuardian: null, nativeLastError: '',
   lastVerified: ACCOUNTS.includes(remembered.account) ? remembered.account : '',
-  shuttingDown: false, gameStartPending: false };
+  shuttingDown: false, gameStartPending: false, nativeWait: null, nativeRun: null, relayStopping: null };
 const preflight = new LoginPreflight({
   authenticate: crewLogin,
   provision: saveNativeCredential,
@@ -79,6 +82,13 @@ const preflight = new LoginPreflight({
   },
 });
 const secret = crypto.randomBytes(32).toString('hex');
+const warmController = new AbortController();
+function warmStartupAssets() {
+  if (state.shuttingDown || state.gameStartPending || !state.settings.wowPath || gameRunning()) return;
+  const game = verifyPath();
+  void warmMpq(game, {signal: warmController.signal})
+    .catch(error => log('Archive prewarm unavailable: ' + error.name));
+}
 
 function redact(message) {
   return String(message || '').replace(/(Bearer\s+)[A-Za-z0-9]+/ig, '$1[hidden]');
@@ -89,7 +99,7 @@ function log(message) {
     new Date().toISOString() + ' ' + redact(message).substring(0, 400) + '\n');
 }
 function gameRunning() {
-  if (state.game !== null && state.game.exitCode === null) return true;
+  if (state.game !== null && state.game.exitCode === null && state.game.signalCode === null) return true;
   if (process.platform !== 'win32') return false;
   try {
     return /"WoW\.exe"/i.test(execFileSync('tasklist.exe',
@@ -124,7 +134,7 @@ function addSetting(entry, value) {
   state.settings = saveSettings(root, next);
 }
 
-async function refreshCrewEndpoint() {
+const refreshCrewEndpoint = singleFlight(async function () {
   const data = await manifest();
   const endpoint = publishedCrewEndpoint(state.settings, data);
   if (endpoint && endpoint !== state.settings.managedCrewApiUrl) {
@@ -135,11 +145,11 @@ async function refreshCrewEndpoint() {
     if (changed) preflight.invalidate();
   }
   return data;
-}
+});
 
 function prepareSavedAccount(force = false) {
-  if (state.gameStartPending || gameRunning()) return;
-  if (!force && preflight.status(state.settings.username).status === 'verifying') return;
+  if (state.nativeWait || state.relay || state.relayStopping) return;
+  if (!shouldPrepare({force,pending:state.gameStartPending,shuttingDown:state.shuttingDown,status:preflight.status(state.settings.username)}) || gameRunning()) return;
   state.lastPrepareAttempt = Date.now();
   const account = state.settings.username;
   preflight.invalidate();
@@ -218,6 +228,8 @@ export function configureGame(game, user, autoLogin = false, realmName = null) {
   backedUp(config, text);
 }
 async function stopGame() {
+  state.nativeRun = null;
+  if (state.nativeWait) { clearInterval(state.nativeWait); state.nativeWait = null; }
   if (state.nativeGuardian) {
     // A user may close the launcher while WoW is booting off-screen.
     // Restore the game synchronously before ending the guard.
@@ -237,11 +249,29 @@ async function stopGame() {
   if (state.relay) {
     const relay = state.relay;
     state.relay = null;
-    await relay.stop();
+    const stopping = Promise.resolve().then(() => relay.stop());
+    state.relayStopping = stopping;
+    try { await stopping; }
+    finally { if (state.relayStopping === stopping) state.relayStopping = null; }
+  } else if (state.relayStopping) await state.relayStopping;
+}
+
+// Keep the real process and server checks. Only a second, explicit Play can
+// retire a previously focused, now windowless local client with no sockets.
+async function finishPreviousGame() {
+  if (state.nativeWait) throw new Error('WoW is still starting. Wait for its game window.');
+  if (gameRunning()) {
+    const previous = state.nativeRun;
+    if (canRetireClosedGame(previous, state.relay, state.game, observedWowPid())) {
+      const outcome = await retireClosedWow(previous);
+      log('Closed WoW relaunch check: ' + outcome);
+    }
+    if (gameRunning()) throw new Error('WoW is still running or finishing shutdown. Close the game and try Play again.');
   }
+  if (state.relay || state.relayStopping || state.nativeWatch) await stopGame();
 }
 async function play(account, password, remember, closeOnPlay = true, autoLogin = true) {
-  if (gameRunning()) throw new Error('WoW is already running from this launcher.');
+  await finishPreviousGame();
   if (!ACCOUNTS.includes(account) || !state.settings.crewApiUrl) throw new Error('Choose an account and Crew service.');
   const gameDir = verifyPath();
   await waitForPartyInventoryUpdates();
@@ -309,6 +339,7 @@ async function play(account, password, remember, closeOnPlay = true, autoLogin =
     }
     const executable = useNativeLoader ?
       path.join(gameDir, 'VanillaFixes.exe') : state.settings.wowPath;
+    const gameSpawnAt = Date.now();
     const child = spawn(executable, [], {
       // Play launches a normal visible game immediately. Authentication was
       // prepared by the launcher; no guardian, off-screen window, or reveal wait.
@@ -358,16 +389,24 @@ async function play(account, password, remember, closeOnPlay = true, autoLogin =
           return;
         }
         const startedAt = Date.now();
-        const wait = setInterval(() => {
+        const wait = state.nativeWait = setInterval(() => {
           let running;
           try { running = gameRunning(); } catch { running = false; }
           if (running) {
             clearInterval(wait);
+            state.nativeWait = null;
             const pid = observedWowPid();
-            if (pid) focusVerifiedGame(pid, focused => {
-              log('Visible WoW startup focus confirmed: ' + focused);
-              if (focused && closeOnPlay) closeAppWindow(root);
-            });
+            if (pid) {
+              const run = {pid, loaderPid: child.pid, startedAt: gameSpawnAt,
+                exe: path.join(gameDir, 'WoW.exe'), focused: false};
+              state.nativeRun = run;
+              focusVerifiedGame(pid, focused => {
+                if (state.nativeRun !== run) return;
+                run.focused = focused;
+                log('Visible WoW startup focus confirmed: ' + focused);
+                if (focused && closeOnPlay) closeAppWindow(root);
+              });
+            }
             state.nativeWatch = setInterval(() => {
               try {
                 if (!gameRunning()) {
@@ -377,10 +416,11 @@ async function play(account, password, remember, closeOnPlay = true, autoLogin =
               } catch (error) {
                 log('Native WoW status check unavailable: ' + error.name);
               }
-            }, 1200);
+            }, 500);
             state.nativeWatch.unref();
           } else if (Date.now() - startedAt > 12000) {
             clearInterval(wait);
+            state.nativeWait = null;
             state.nativeLastError = 'Native loader ended without a running WoW.exe';
             log(state.nativeLastError);
             void stopGame();
@@ -592,6 +632,7 @@ async function operate(action, args) {
       return presence;
     }
     case 'play': {
+      warmController.abort();
       if (state.gameStartPending) throw new Error('Game launch is already in progress.');
       state.gameStartPending = true;
       try {
@@ -828,6 +869,7 @@ async function main() {
       throw error;
     }
   }
+  setImmediate(() => { try { warmStartupAssets(); } catch (error) { log('Archive prewarm unavailable: ' + error.name); } });
   // Start verifying the saved account only after the UI can connect.
   // No WoW.exe process is created until the user explicitly presses Play.
   setTimeout(() => {
@@ -849,6 +891,7 @@ async function main() {
   const shutdown = async () => {
     if (state.shuttingDown) return;
     state.shuttingDown = true;
+    warmController.abort();
     preflight.invalidate();
     try {
       const session = readJson(path.join(root, 'session.json'), {});
